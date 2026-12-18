@@ -158,13 +158,12 @@ const UserJournal: React.FC<{ children: ReactNode; userId: string; logout: () =>
         dbService.exportFullData(userId)
       ]);
       setDisplayName(profile.data.display_name.trim() || 'Trader');
-      const { accounts: accs, setups: stps, trades: trds, tradingDays: days, tags: tgs, settings: stgs } = journal;
-      setAccounts(accs);
-      setSetups(stps);
-      setTrades(trds.map(rehydrateTradeResult));
-      setTradingDays(days);
-      setTags(tgs);
-      if (stgs) setSettings(stgs);
+      setAccounts(journal.accounts);
+      setSetups(journal.setups);
+      setTrades(journal.trades.map(rehydrateTradeResult));
+      setTradingDays(journal.tradingDays);
+      setTags(journal.tags);
+      setSettings(journal.settings);
 
       setAutosaveStatus('Saved');
     } catch {
@@ -207,8 +206,8 @@ const UserJournal: React.FC<{ children: ReactNode; userId: string; logout: () =>
   const deleteAccount = async (id: string) => {
     setAutosaveStatus('Saving...');
     try {
-      await dbService.deleteAccount(id);
-      setAccounts(prev => prev.filter(a => a.id !== id));
+      await dbService.deleteAccount(id, userId);
+      await loadData(userId);
       setAutosaveStatus('Saved');
       showNotification('info', 'Account deleted.');
     } catch (err: any) {
@@ -242,8 +241,8 @@ const UserJournal: React.FC<{ children: ReactNode; userId: string; logout: () =>
   const deleteSetup = async (id: string) => {
     setAutosaveStatus('Saving...');
     try {
-      await dbService.deleteSetup(id);
-      setSetups(prev => prev.filter(s => s.id !== id));
+      await dbService.deleteSetup(id, userId);
+      await loadData(userId);
       setAutosaveStatus('Saved');
       showNotification('info', 'Setup deleted.');
     } catch (err: any) {
@@ -289,7 +288,7 @@ const UserJournal: React.FC<{ children: ReactNode; userId: string; logout: () =>
   const deleteTrade = async (id: string) => {
     setAutosaveStatus('Saving...');
     try {
-      await dbService.deleteTrade(id);
+      await dbService.deleteTrade(id, userId);
       setTrades(prev => prev.filter(t => t.id !== id));
       
       // Refetch accounts to reflect trigger recalculation
@@ -311,7 +310,7 @@ const UserJournal: React.FC<{ children: ReactNode; userId: string; logout: () =>
     try {
       await dbService.saveTradingDay(day, currentUser.id);
       setTradingDays(prev => {
-        const idx = prev.findIndex(d => d.id === day.id);
+        const idx = prev.findIndex(d => d.date === day.date);
         if (idx >= 0) {
           const updated = [...prev];
           updated[idx] = day;
