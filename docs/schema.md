@@ -1,394 +1,362 @@
-# Database Schema Documentation
-
-> Generated from the `public` schema.
-
-## Table: `trade_exits`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| id | uuid | NO |
-| trade_id | uuid | NO |
-| level_name | text | NO |
-| exit_price | numeric | NO |
-| size_percent | numeric | NO |
-| size_quantity | numeric | YES |
-| realized_pl | numeric | YES |
-| realized_r | numeric | YES |
-| exit_reason | text | YES |
-| exit_timestamp | timestamp with time zone | NO |
-
-### Relationships
-
-- `trade_id` references `trades`(`id`)
-
-### RLS Policies
-
-*No policies defined*
-
----
-
-## Table: `users`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| id | uuid | NO |
-| username | text | NO |
-| password_hash | text | NO |
-| created_at | timestamp with time zone | NO |
-
-### Relationships
-
-*No foreign keys*
-
-### RLS Policies
-
-*No policies defined*
-
----
-
-## Table: `accounts`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| id | uuid | NO |
-| user_id | uuid | NO |
-| name | text | NO |
-| broker_or_firm | text | NO |
-| account_type | text | NO |
-| currency | text | NO |
-| initial_balance | numeric | NO |
-| current_balance | numeric | NO |
-| default_risk_percent | numeric | NO |
-| daily_loss_limit_percent | numeric | YES |
-| max_drawdown_percent | numeric | YES |
-| trading_style | text | YES |
-| status | text | NO |
-| notes | text | YES |
-| is_archived | boolean | NO |
-| created_at | timestamp with time zone | NO |
-| updated_at | timestamp with time zone | NO |
-| consistency_rate_percent | numeric | YES |
-
-### Relationships
-
-- `user_id` references `users`(`id`)
-
-### RLS Policies
-
-*No policies defined*
-
----
-
-## Table: `setups`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| id | uuid | NO |
-| user_id | uuid | NO |
-| name | text | NO |
-| description | text | YES |
-| market | text | YES |
-| instrument | text | YES |
-| timeframes | ARRAY | NO |
-| sessions | ARRAY | NO |
-| direction | text | NO |
-| entry_model | text | YES |
-| stop_loss_model | text | YES |
-| take_profit_model | text | YES |
-| minimum_rr | numeric | YES |
-| default_risk_percent | numeric | YES |
-| rules | ARRAY | NO |
-| invalid_conditions | ARRAY | NO |
-| notes | text | YES |
-| status | text | NO |
-| is_archived | boolean | NO |
-| created_at | timestamp with time zone | NO |
-| updated_at | timestamp with time zone | NO |
-
-### Relationships
-
-- `user_id` references `users`(`id`)
-
-### RLS Policies
-
-*No policies defined*
-
----
-
-## Table: `setup_checklist_items`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| id | uuid | NO |
-| setup_id | uuid | NO |
-| name | text | NO |
-| description | text | YES |
-| required | boolean | NO |
-| order_index | integer | NO |
-| active | boolean | NO |
-| created_at | timestamp with time zone | NO |
-| updated_at | timestamp with time zone | NO |
-
-### Relationships
-
-- `setup_id` references `setups`(`id`)
-
-### RLS Policies
-
-*No policies defined*
-
----
-
-## Table: `tags`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| id | uuid | NO |
-| user_id | uuid | NO |
-| name | text | NO |
-| color | text | YES |
-
-### Relationships
-
-- `user_id` references `users`(`id`)
-
-### RLS Policies
-
-*No policies defined*
-
----
-
-## Table: `trade_screenshots`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| id | uuid | NO |
-| trade_id | uuid | NO |
-| category | text | NO |
-| caption | text | YES |
-| storage_path | text | NO |
-| preview_url | text | YES |
-| order_index | integer | NO |
-| created_at | timestamp with time zone | NO |
-
-### Relationships
-
-- `trade_id` references `trades`(`id`)
-
-### RLS Policies
-
-*No policies defined*
-
----
-
-## Table: `trade_timeline_events`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| id | uuid | NO |
-| trade_id | uuid | NO |
-| event_type | text | NO |
-| description | text | YES |
-| event_timestamp | timestamp with time zone | NO |
-
-### Relationships
-
-- `trade_id` references `trades`(`id`)
-
-### RLS Policies
-
-*No policies defined*
-
----
-
-## Table: `trading_days`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| id | uuid | NO |
-| user_id | uuid | NO |
-| day | date | NO |
-| did_trade | boolean | NO |
-| trade_count | integer | NO |
-| daily_pl | numeric | NO |
-| daily_r | numeric | NO |
-| no_trade_reason | text | YES |
-| no_trade_notes | text | YES |
-| emotional_state | text | YES |
-| energy_rating | integer | YES |
-| focus_rating | integer | YES |
-| discipline_score | integer | YES |
-| notes | text | YES |
-| created_at | timestamp with time zone | NO |
-| updated_at | timestamp with time zone | NO |
-
-### Relationships
-
-- `user_id` references `users`(`id`)
-
-### RLS Policies
-
-*No policies defined*
-
----
-
-## Table: `settings`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| user_id | uuid | NO |
-| theme | text | NO |
-| currency | text | NO |
-| date_format | text | NO |
-| timezone | text | NO |
-| default_account_id | uuid | YES |
-| default_setup_id | uuid | YES |
-| default_risk_percent | numeric | NO |
-| normal_risk_max_percent | numeric | YES |
-| warning_risk_max_percent | numeric | YES |
-| critical_risk_max_percent | numeric | YES |
-| autosave_interval_ms | integer | NO |
-| autosave_enabled | boolean | NO |
-| hard_checklist_enforcement | boolean | NO |
-| hard_risk_warnings | boolean | NO |
-| no_trade_reminders | boolean | NO |
-| storage_persisted | boolean | YES |
-| updated_at | timestamp with time zone | NO |
-
-### Relationships
-
-- `default_setup_id` references `setups`(`id`)
-- `user_id` references `users`(`id`)
-- `default_account_id` references `accounts`(`id`)
-
-### RLS Policies
-
-*No policies defined*
-
----
-
-## Table: `trades`
-
-**Row Level Security (RLS) Enabled:** false
-
-### Columns
-
-| Column | Type | Nullable |
-|---|---|---|
-| id | uuid | NO |
-| user_id | uuid | NO |
-| account_id | uuid | NO |
-| setup_id | uuid | YES |
-| symbol | text | NO |
-| direction | text | NO |
-| status | text | NO |
-| trade_date | date | NO |
-| trade_time | time without time zone | YES |
-| session | text | YES |
-| timeframe | text | YES |
-| market_condition | text | YES |
-| tags | ARRAY | NO |
-| violations | ARRAY | NO |
-| planned_entry | numeric | YES |
-| planned_stop_loss | numeric | YES |
-| planned_take_profit | numeric | YES |
-| planned_risk_percent | numeric | YES |
-| planned_risk_amount | numeric | YES |
-| planned_rr | numeric | YES |
-| planned_position_size | numeric | YES |
-| planned_point_value | numeric | YES |
-| planned_contract_size | numeric | YES |
-| planned_leverage | numeric | YES |
-| actual_entry | numeric | YES |
-| actual_exit | numeric | YES |
-| actual_position_size | numeric | YES |
-| actual_fees | numeric | YES |
-| actual_commission | numeric | YES |
-| actual_swap | numeric | YES |
-| actual_slippage | numeric | YES |
-| actual_exit_reason | text | YES |
-| result_status | text | YES |
-| result_net_pl | numeric | YES |
-| result_gross_pl | numeric | YES |
-| result_r_multiple | numeric | YES |
-| result_holding_time_minutes | integer | YES |
-| checklist_snapshot | jsonb | NO |
-| psych_pre_trade_emotion | text | YES |
-| psych_confidence_rating | integer | YES |
-| psych_focus_rating | integer | YES |
-| psych_stress_rating | integer | YES |
-| psych_patience_rating | integer | YES |
-| psych_energy_rating | integer | YES |
-| psych_post_trade_emotion | text | YES |
-| quality_setup | integer | YES |
-| quality_execution | integer | YES |
-| quality_risk_management | integer | YES |
-| quality_psychology | integer | YES |
-| quality_discipline | integer | YES |
-| quality_overall | numeric | YES |
-| journal_thesis | text | YES |
-| journal_what_went_well | text | YES |
-| journal_what_went_wrong | text | YES |
-| journal_followed_plan | text | YES |
-| journal_interfered_during_trade | boolean | NO |
-| journal_moved_stop_loss | boolean | NO |
-| journal_closed_early | boolean | NO |
-| journal_hesitated_on_entry | boolean | NO |
-| journal_revenge_or_overtraded | boolean | NO |
-| journal_lessons_learned | text | YES |
-| journal_what_to_do_differently | text | YES |
-| is_archived | boolean | NO |
-| created_at | timestamp with time zone | NO |
-| updated_at | timestamp with time zone | NO |
-| planned_lot_size | numeric | YES |
-| actual_lot_size | numeric | YES |
-
-### Relationships
-
-- `user_id` references `users`(`id`)
-- `account_id` references `accounts`(`id`)
-- `setup_id` references `setups`(`id`)
-
-### RLS Policies
-
-*No policies defined*
+# Application schema
+
+> Pending live regeneration. Generated locally from `supabase/setup.sql` with simulated Auth and Storage catalogs.
+
+Generated by `supabase/export-schema.sql`. Do not edit.
+
+Columns are nullable unless marked NOT NULL. Permissions cover anon and authenticated. Unlisted SQL strings are redacted.
+
+## public.accounts
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, INSERT, UPDATE, DELETE
+POLICY own_rows PERMISSIVE ALL TO authenticated USING (user_id = ( SELECT auth.uid() AS uid)) CHECK (user_id = ( SELECT auth.uid() AS uid))
+id uuid NOT NULL DEFAULT gen_random_uuid()
+user_id uuid NOT NULL DEFAULT auth.uid()
+name text NOT NULL
+broker_or_firm text NOT NULL DEFAULT ''::text
+account_type text NOT NULL DEFAULT 'Personal'::text
+currency text NOT NULL DEFAULT '$'::text
+initial_balance numeric NOT NULL DEFAULT 0
+current_balance numeric NOT NULL DEFAULT 0
+default_risk_percent numeric NOT NULL DEFAULT 1.0
+daily_loss_limit_percent numeric DEFAULT 0
+max_drawdown_percent numeric DEFAULT 0
+consistency_rate_percent numeric DEFAULT 0
+trading_style text DEFAULT ''::text
+status text NOT NULL DEFAULT 'Active'::text
+notes text DEFAULT ''::text
+is_archived boolean NOT NULL DEFAULT false
+created_at timestamp with time zone NOT NULL DEFAULT now()
+updated_at timestamp with time zone NOT NULL DEFAULT now()
+accounts_pkey: PRIMARY KEY (id)
+accounts_user_id_fkey: FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+accounts_user_id_id_key: UNIQUE (user_id, id)
+CREATE UNIQUE INDEX accounts_pkey ON public.accounts USING btree (id)
+CREATE UNIQUE INDEX accounts_user_id_id_key ON public.accounts USING btree (user_id, id)
+CREATE TRIGGER calculate_balance BEFORE INSERT OR UPDATE OF initial_balance, current_balance ON public.accounts FOR EACH ROW EXECUTE FUNCTION calculate_balance()
+```
+
+## public.profiles
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, UPDATE(display_name)
+POLICY own_profile PERMISSIVE ALL TO authenticated USING (id = ( SELECT auth.uid() AS uid)) CHECK (id = ( SELECT auth.uid() AS uid))
+id uuid NOT NULL
+display_name text NOT NULL DEFAULT ''::text
+created_at timestamp with time zone NOT NULL DEFAULT now()
+profiles_id_fkey: FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE
+profiles_pkey: PRIMARY KEY (id)
+CREATE UNIQUE INDEX profiles_pkey ON public.profiles USING btree (id)
+```
+
+## public.settings
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, INSERT, UPDATE
+POLICY own_rows PERMISSIVE ALL TO authenticated USING (user_id = ( SELECT auth.uid() AS uid)) CHECK (user_id = ( SELECT auth.uid() AS uid))
+user_id uuid NOT NULL DEFAULT auth.uid()
+theme text NOT NULL DEFAULT 'Light'::text
+currency text NOT NULL DEFAULT '$'::text
+date_format text NOT NULL DEFAULT 'YYYY-MM-DD'::text
+timezone text NOT NULL DEFAULT 'UTC'::text
+default_account_id uuid
+default_setup_id uuid
+default_risk_percent numeric NOT NULL DEFAULT 1.0
+normal_risk_max_percent numeric DEFAULT 1.5
+warning_risk_max_percent numeric DEFAULT 3.0
+critical_risk_max_percent numeric DEFAULT 5.0
+autosave_interval_ms integer NOT NULL DEFAULT 2000
+autosave_enabled boolean NOT NULL DEFAULT true
+hard_checklist_enforcement boolean NOT NULL DEFAULT false
+hard_risk_warnings boolean NOT NULL DEFAULT true
+no_trade_reminders boolean NOT NULL DEFAULT true
+storage_persisted boolean DEFAULT true
+updated_at timestamp with time zone NOT NULL DEFAULT now()
+settings_pkey: PRIMARY KEY (user_id)
+settings_user_id_default_account_id_fkey: FOREIGN KEY (user_id, default_account_id) REFERENCES accounts(user_id, id) ON DELETE SET NULL (default_account_id)
+settings_user_id_default_setup_id_fkey: FOREIGN KEY (user_id, default_setup_id) REFERENCES setups(user_id, id) ON DELETE SET NULL (default_setup_id)
+settings_user_id_fkey: FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+CREATE UNIQUE INDEX settings_pkey ON public.settings USING btree (user_id)
+```
+
+## public.setup_checklist_items
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, INSERT, UPDATE, DELETE
+POLICY own_rows PERMISSIVE ALL TO authenticated USING (user_id = ( SELECT auth.uid() AS uid)) CHECK (user_id = ( SELECT auth.uid() AS uid))
+id uuid NOT NULL DEFAULT gen_random_uuid()
+user_id uuid NOT NULL DEFAULT auth.uid()
+setup_id uuid NOT NULL
+name text NOT NULL
+description text DEFAULT ''::text
+required boolean NOT NULL DEFAULT false
+order_index integer NOT NULL DEFAULT 1
+active boolean NOT NULL DEFAULT true
+created_at timestamp with time zone NOT NULL DEFAULT now()
+updated_at timestamp with time zone NOT NULL DEFAULT now()
+setup_checklist_items_pkey: PRIMARY KEY (id)
+setup_checklist_items_user_id_setup_id_fkey: FOREIGN KEY (user_id, setup_id) REFERENCES setups(user_id, id) ON DELETE CASCADE
+CREATE INDEX checklist_setup ON public.setup_checklist_items USING btree (user_id, setup_id)
+CREATE UNIQUE INDEX setup_checklist_items_pkey ON public.setup_checklist_items USING btree (id)
+```
+
+## public.setups
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, INSERT, UPDATE, DELETE
+POLICY own_rows PERMISSIVE ALL TO authenticated USING (user_id = ( SELECT auth.uid() AS uid)) CHECK (user_id = ( SELECT auth.uid() AS uid))
+id uuid NOT NULL DEFAULT gen_random_uuid()
+user_id uuid NOT NULL DEFAULT auth.uid()
+name text NOT NULL
+description text DEFAULT ''::text
+market text DEFAULT ''::text
+instrument text DEFAULT ''::text
+timeframes text[] NOT NULL DEFAULT '{}'::text[]
+sessions text[] NOT NULL DEFAULT '{}'::text[]
+direction text NOT NULL DEFAULT 'Both'::text
+entry_model text DEFAULT ''::text
+stop_loss_model text DEFAULT ''::text
+take_profit_model text DEFAULT ''::text
+minimum_rr numeric DEFAULT 0
+default_risk_percent numeric DEFAULT 1.0
+rules text[] NOT NULL DEFAULT '{}'::text[]
+invalid_conditions text[] NOT NULL DEFAULT '{}'::text[]
+notes text DEFAULT ''::text
+status text NOT NULL DEFAULT 'Active'::text
+is_archived boolean NOT NULL DEFAULT false
+created_at timestamp with time zone NOT NULL DEFAULT now()
+updated_at timestamp with time zone NOT NULL DEFAULT now()
+setups_pkey: PRIMARY KEY (id)
+setups_user_id_fkey: FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+setups_user_id_id_key: UNIQUE (user_id, id)
+CREATE UNIQUE INDEX setups_pkey ON public.setups USING btree (id)
+CREATE UNIQUE INDEX setups_user_id_id_key ON public.setups USING btree (user_id, id)
+```
+
+## public.tags
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, INSERT, UPDATE, DELETE
+POLICY own_rows PERMISSIVE ALL TO authenticated USING (user_id = ( SELECT auth.uid() AS uid)) CHECK (user_id = ( SELECT auth.uid() AS uid))
+id uuid NOT NULL DEFAULT gen_random_uuid()
+user_id uuid NOT NULL DEFAULT auth.uid()
+name text NOT NULL
+color text DEFAULT '#64748b'::text
+tags_pkey: PRIMARY KEY (id)
+tags_user_id_fkey: FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+CREATE INDEX tags_owner ON public.tags USING btree (user_id)
+CREATE UNIQUE INDEX tags_pkey ON public.tags USING btree (id)
+```
+
+## public.trade_exits
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, INSERT, UPDATE, DELETE
+POLICY own_rows PERMISSIVE ALL TO authenticated USING (user_id = ( SELECT auth.uid() AS uid)) CHECK (user_id = ( SELECT auth.uid() AS uid))
+id uuid NOT NULL DEFAULT gen_random_uuid()
+user_id uuid NOT NULL DEFAULT auth.uid()
+trade_id uuid NOT NULL
+level_name text NOT NULL
+exit_price numeric NOT NULL
+size_percent numeric NOT NULL
+size_quantity numeric
+realized_pl numeric DEFAULT 0
+realized_r numeric DEFAULT 0
+exit_reason text DEFAULT ''::text
+exit_timestamp timestamp with time zone NOT NULL DEFAULT now()
+trade_exits_pkey: PRIMARY KEY (id)
+trade_exits_user_id_trade_id_fkey: FOREIGN KEY (user_id, trade_id) REFERENCES trades(user_id, id) ON DELETE CASCADE
+CREATE INDEX exits_trade ON public.trade_exits USING btree (user_id, trade_id)
+CREATE UNIQUE INDEX trade_exits_pkey ON public.trade_exits USING btree (id)
+```
+
+## public.trade_screenshots
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, INSERT, UPDATE, DELETE
+POLICY own_rows PERMISSIVE ALL TO authenticated USING (user_id = ( SELECT auth.uid() AS uid)) CHECK (user_id = ( SELECT auth.uid() AS uid))
+id uuid NOT NULL DEFAULT gen_random_uuid()
+user_id uuid NOT NULL DEFAULT auth.uid()
+trade_id uuid NOT NULL
+category text NOT NULL DEFAULT 'Other'::text
+caption text DEFAULT ''::text
+storage_path text NOT NULL
+preview_url text
+order_index integer NOT NULL DEFAULT 1
+created_at timestamp with time zone NOT NULL DEFAULT now()
+trade_screenshots_check: CHECK (((storage_path ~~ ((user_id)::text || '/_%'::text)) AND (storage_path !~ '(^|/)[.]{1,2}(/|$)'::text)))
+trade_screenshots_pkey: PRIMARY KEY (id)
+trade_screenshots_user_id_trade_id_fkey: FOREIGN KEY (user_id, trade_id) REFERENCES trades(user_id, id) ON DELETE CASCADE
+CREATE INDEX screenshots_trade ON public.trade_screenshots USING btree (user_id, trade_id)
+CREATE UNIQUE INDEX trade_screenshots_pkey ON public.trade_screenshots USING btree (id)
+```
+
+## public.trade_timeline_events
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, INSERT, UPDATE, DELETE
+POLICY own_rows PERMISSIVE ALL TO authenticated USING (user_id = ( SELECT auth.uid() AS uid)) CHECK (user_id = ( SELECT auth.uid() AS uid))
+id uuid NOT NULL DEFAULT gen_random_uuid()
+user_id uuid NOT NULL DEFAULT auth.uid()
+trade_id uuid NOT NULL
+event_type text NOT NULL
+description text DEFAULT ''::text
+event_timestamp timestamp with time zone NOT NULL DEFAULT now()
+trade_timeline_events_pkey: PRIMARY KEY (id)
+trade_timeline_events_user_id_trade_id_fkey: FOREIGN KEY (user_id, trade_id) REFERENCES trades(user_id, id) ON DELETE CASCADE
+CREATE INDEX events_trade ON public.trade_timeline_events USING btree (user_id, trade_id)
+CREATE UNIQUE INDEX trade_timeline_events_pkey ON public.trade_timeline_events USING btree (id)
+```
+
+## public.trades
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, INSERT, UPDATE, DELETE
+POLICY own_rows PERMISSIVE ALL TO authenticated USING (user_id = ( SELECT auth.uid() AS uid)) CHECK (user_id = ( SELECT auth.uid() AS uid))
+id uuid NOT NULL DEFAULT gen_random_uuid()
+user_id uuid NOT NULL DEFAULT auth.uid()
+account_id uuid NOT NULL
+setup_id uuid
+symbol text NOT NULL
+direction text NOT NULL DEFAULT 'Long'::text
+status text NOT NULL DEFAULT 'Draft'::text
+trade_date date NOT NULL DEFAULT CURRENT_DATE
+trade_time time without time zone
+session text DEFAULT 'London'::text
+timeframe text DEFAULT '15m'::text
+market_condition text DEFAULT ''::text
+tags text[] NOT NULL DEFAULT '{}'::text[]
+violations text[] NOT NULL DEFAULT '{}'::text[]
+planned_entry numeric
+planned_stop_loss numeric
+planned_take_profit numeric
+planned_risk_percent numeric
+planned_risk_amount numeric
+planned_rr numeric
+planned_lot_size numeric
+planned_position_size numeric
+planned_point_value numeric
+planned_contract_size numeric
+planned_leverage numeric
+actual_entry numeric
+actual_exit numeric
+actual_lot_size numeric
+actual_position_size numeric
+actual_fees numeric DEFAULT 0
+actual_commission numeric DEFAULT 0
+actual_swap numeric DEFAULT 0
+actual_slippage numeric DEFAULT 0
+actual_exit_reason text DEFAULT ''::text
+result_status text DEFAULT ''::text
+result_net_pl numeric DEFAULT 0
+result_gross_pl numeric DEFAULT 0
+result_r_multiple numeric DEFAULT 0
+result_holding_time_minutes integer
+checklist_snapshot jsonb NOT NULL DEFAULT '{}'::jsonb
+psych_pre_trade_emotion text DEFAULT 'Neutral'::text
+psych_confidence_rating integer DEFAULT 5
+psych_focus_rating integer DEFAULT 5
+psych_stress_rating integer DEFAULT 5
+psych_patience_rating integer DEFAULT 5
+psych_energy_rating integer DEFAULT 5
+psych_post_trade_emotion text
+quality_setup integer DEFAULT 0
+quality_execution integer DEFAULT 0
+quality_risk_management integer DEFAULT 0
+quality_psychology integer DEFAULT 0
+quality_discipline integer DEFAULT 0
+quality_overall numeric GENERATED ALWAYS AS (((((((COALESCE(quality_setup, 0) + COALESCE(quality_execution, 0)) + COALESCE(quality_risk_management, 0)) + COALESCE(quality_psychology, 0)) + COALESCE(quality_discipline, 0)))::numeric / 5.0)) STORED
+journal_thesis text DEFAULT ''::text
+journal_what_went_well text DEFAULT ''::text
+journal_what_went_wrong text DEFAULT ''::text
+journal_followed_plan text DEFAULT 'Yes'::text
+journal_interfered_during_trade boolean NOT NULL DEFAULT false
+journal_moved_stop_loss boolean NOT NULL DEFAULT false
+journal_closed_early boolean NOT NULL DEFAULT false
+journal_hesitated_on_entry boolean NOT NULL DEFAULT false
+journal_revenge_or_overtraded boolean NOT NULL DEFAULT false
+journal_lessons_learned text DEFAULT ''::text
+journal_what_to_do_differently text DEFAULT ''::text
+is_archived boolean NOT NULL DEFAULT false
+created_at timestamp with time zone NOT NULL DEFAULT now()
+updated_at timestamp with time zone NOT NULL DEFAULT now()
+trades_pkey: PRIMARY KEY (id)
+trades_user_id_account_id_fkey: FOREIGN KEY (user_id, account_id) REFERENCES accounts(user_id, id) ON DELETE CASCADE
+trades_user_id_fkey: FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+trades_user_id_id_key: UNIQUE (user_id, id)
+trades_user_id_setup_id_fkey: FOREIGN KEY (user_id, setup_id) REFERENCES setups(user_id, id) ON DELETE SET NULL (setup_id)
+CREATE INDEX trades_account ON public.trades USING btree (user_id, account_id)
+CREATE INDEX trades_date ON public.trades USING btree (user_id, trade_date)
+CREATE INDEX trades_setup ON public.trades USING btree (user_id, setup_id)
+CREATE UNIQUE INDEX trades_pkey ON public.trades USING btree (id)
+CREATE UNIQUE INDEX trades_user_id_id_key ON public.trades USING btree (user_id, id)
+CREATE TRIGGER trg_recalculate_account_balance AFTER INSERT OR DELETE OR UPDATE ON public.trades FOR EACH ROW EXECUTE FUNCTION update_account_current_balance()
+```
+
+## public.trading_days
+
+```sql
+RLS enabled
+anon: none
+authenticated: SELECT, INSERT, UPDATE, DELETE
+POLICY own_rows PERMISSIVE ALL TO authenticated USING (user_id = ( SELECT auth.uid() AS uid)) CHECK (user_id = ( SELECT auth.uid() AS uid))
+id uuid NOT NULL DEFAULT gen_random_uuid()
+user_id uuid NOT NULL DEFAULT auth.uid()
+day date NOT NULL
+did_trade boolean NOT NULL DEFAULT false
+trade_count integer NOT NULL DEFAULT 0
+daily_pl numeric NOT NULL DEFAULT 0
+daily_r numeric NOT NULL DEFAULT 0
+no_trade_reason text
+no_trade_notes text
+emotional_state text
+energy_rating integer
+focus_rating integer
+discipline_score integer
+notes text DEFAULT ''::text
+created_at timestamp with time zone NOT NULL DEFAULT now()
+updated_at timestamp with time zone NOT NULL DEFAULT now()
+trading_days_pkey: PRIMARY KEY (id)
+trading_days_user_id_fkey: FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
+uq_user_day: UNIQUE (user_id, day)
+CREATE UNIQUE INDEX trading_days_pkey ON public.trading_days USING btree (id)
+CREATE UNIQUE INDEX uq_user_day ON public.trading_days USING btree (user_id, day)
+```
+
+## Functions and Auth triggers
+
+```sql
+public.calculate_balance() RETURNS trigger plpgsql SECURITY INVOKER; execute: none
+public.provision_journal() RETURNS trigger plpgsql SECURITY DEFINER; execute: none
+public.update_account_current_balance() RETURNS trigger plpgsql SECURITY INVOKER; execute: none
+CREATE TRIGGER provision_journal AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION provision_journal()
+```
+
+## Storage
+
+```sql
+trade-screenshots: private; bytes: 52428800; MIME: image/gif, image/jpeg, image/jpg, image/png, image/webp
+storage.objects RLS enabled
+POLICY own_trade_screenshots PERMISSIVE ALL TO authenticated USING ((bucket_id = 'trade-screenshots'::text) AND (owner_id = (( SELECT auth.uid() AS uid))::text) AND (name ~~ ((( SELECT auth.uid() AS uid))::text || '/_%'::text))) CHECK ((bucket_id = 'trade-screenshots'::text) AND (owner_id = (( SELECT auth.uid() AS uid))::text) AND (name ~~ ((( SELECT auth.uid() AS uid))::text || '/_%'::text)) AND (name !~ '(^|/)[.]{1,2}(/|$)'::text))
+```

@@ -25,11 +25,10 @@ The Ayzoh Enji Trading Journal was architected to serve as a **single source of 
 
 ## 2. Completed Features
 
-The application is fully functional and production-ready for daily trading operations. Below is a comprehensive breakdown of completed modules:
+### 🔐 1. Authentication and data ownership
 
-### 🔐 1. Custom Authentication & User Session Scoping
-- **Lightweight Credential Authentication**: Custom secure login engine utilizing `bcryptjs` for password hashing and verification against a cloud PostgreSQL `users` table.
-- **Persistent Sessions**: Client session caching in browser storage (`localStorage`) with instant session re-hydration and auto-routing.
+Stage 2 uses Supabase Auth and private Storage. The current frontend still uses legacy login and public screenshot URLs. Both need integration before the app can use this schema.
+
 - **Scoped Multi-Tenancy**: Every database transaction (accounts, setups, trades, daily logs, tags, settings) is strictly partitioned by `user_id`.
 - **First-Time User Auto-Seeding**: Automatically seeds default application settings and a default primary trading account upon new account registration.
 - **Mobile-Friendly Signout**: Dedicated signout controls tailored for desktop sidebars and mobile navigation bars.
@@ -183,7 +182,7 @@ The application is fully functional and production-ready for daily trading opera
 │   ┌─────────────────────────────────────────────────────────────────┐   │
 │   │                 PostgreSQL Database (Engine)                    │   │
 │   │                                                                 │   │
-│   │   ├── users (bcrypt credentials & auth)                         │   │
+│   │   ├── profiles (linked to auth.users)                           │   │
 │   │   ├── accounts (balances, risk parameters)                      │   │
 │   │   ├── setups & setup_checklist_items (playbooks & criteria)     │   │
 │   │   ├── trades (planned, actual, result, snapshot JSON, psych)    │   │
@@ -219,30 +218,25 @@ The application is fully functional and production-ready for daily trading opera
 | **Styling System** | **Tailwind CSS 3.4** | Utility-first styling following high-density trading workstation design rules (slate/emerald/rose/amber palettes, monospace typography for numerical fields). |
 | **Backend & Database** | **Supabase (PostgreSQL 15+)** | Single source of truth. ACID-compliant relational schema, server-side triggers, and JSONB document columns. |
 | **Object Storage** | **Supabase Storage** | S3-compatible asset store bucket (`trade-screenshots`) for full-resolution chart imagery. |
-| **Cryptography** | **bcryptjs** | Client-side password hashing and salt verification without external OAuth or proprietary auth silos. |
+| **Authentication** | Supabase Auth | The database uses Auth identities. Frontend integration is pending. |
 
 ---
 
 ## 4. Database Schema & Data Modeling
 
-The relational database architecture is defined across migration files in [`supabase/migrations/`](file:///home/phantom/Project/Trading-Journal/supabase/migrations/):
+[setup.sql](supabase/setup.sql) combines the [ordered migrations](supabase/migrations/) for schema and RLS, triggers, and private screenshot storage in one transaction.
 
-```
-supabase/migrations/
-├── 0001_init.sql                  # Complete schema: 11 tables, triggers, generated columns, and indexes
-├── 0002_disable_rls.sql           # Explicit RLS safety disablement for public anon application client
-├── 0003_create_storage_bucket.sql # Bucket initialization for trade-screenshots
-├── 0003_storage_policies.sql      # Public anon read/write policies for storage objects
-├── 0004_add_consistency_rate.sql  # Adds consistency_rate_percent to accounts table
-├── 0004_add_lot_size.sql          # Adds planned_lot_size and actual_lot_size to trades table
-└── 0005_fix_session_constraint.sql# Relaxes session text validation for multi-session flexibility
-```
+### Refresh the schema reference
+
+After applying database changes, run only [export-schema.sql](supabase/export-schema.sql) in Supabase SQL Editor. Copy the single `markdown` cell as plain text and replace all of [docs/schema.md](docs/schema.md). Review the diff before committing. The live export replaces the pending notice automatically.
+
+The query lists application objects explicitly. It reports client permissions, function signatures and trigger definitions, omitting function bodies and masking unfamiliar SQL string literals. Storage policies are scoped to the journal policy name or an explicit bucket reference.
 
 ### Relational Entity Model
 
 ```
                ┌──────────────┐
-               │    users     │
+               │   profiles   │
                └──────┬───────┘
                       │ 1:N
        ┌──────────────┼──────────────┬──────────────┬──────────────┐
@@ -271,17 +265,15 @@ supabase/migrations/
 
 ### Key Database Tables
 
-#### 1. `users`
-Lightweight credential storage for multi-tenant isolation.
-- `id` (UUID, Primary Key)
-- `username` (TEXT, Unique, Normalized lowercase)
-- `password_hash` (TEXT, bcrypt hash)
+#### 1. `profiles`
+- `id` (UUID, primary key referencing `auth.users.id`)
+- `display_name` (TEXT, editable by the owner)
 - `created_at` (TIMESTAMPTZ)
 
 #### 2. `accounts`
 Financial entities representing broker accounts or prop firm accounts.
 - `id` (UUID, Primary Key)
-- `user_id` (UUID, Foreign Key → `users.id`)
+- `user_id` (UUID, Foreign Key → `profiles.id`)
 - `name` (TEXT)
 - `broker_or_firm` (TEXT)
 - `account_type` (TEXT: `'Personal'` | `'PropFirm'` | `'Funded'` | `'Demo'`)
@@ -505,14 +497,9 @@ VITE_SUPABASE_ANON_KEY=your-anon-public-key
 ```
 
 ### 4. Apply Database Migrations
-Execute the migration scripts located in [`supabase/migrations/`](file:///home/phantom/Project/Trading-Journal/supabase/migrations/) sequentially in your **Supabase Project's Online SQL Editor**:
-1. `0001_init.sql` (Creates core tables, foreign keys, triggers, and generated columns)
-2. `0002_disable_rls.sql` (Ensures RLS does not silently block the anonymous client)
-3. `0003_create_storage_bucket.sql` (Initializes the `trade-screenshots` storage bucket)
-4. `0003_storage_policies.sql` (Enables read/write policies for screenshot uploads)
-5. `0004_add_consistency_rate.sql` (Adds consistency rate column)
-6. `0004_add_lot_size.sql` (Adds lot size columns)
-7. `0005_fix_session_constraint.sql` (Relaxes session constraints)
+For a fresh Supabase project (PostgreSQL 15+), open **SQL Editor → New query**, paste all of [supabase/setup.sql](supabase/setup.sql), and click **Run** once before registering users. This includes every migration. Skip the individual files.
+
+Registration provisions a profile, settings, and a starter account. Upload screenshots to the private `trade-screenshots` bucket under `<auth-user-uuid>/<filename>`. Use authenticated downloads or short-lived signed URLs.
 
 ### 5. Launch Development Server
 ```bash

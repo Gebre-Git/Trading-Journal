@@ -1,20 +1,14 @@
--- Migration 0001: Initial Schema Setup for Ayzoh Enji Trading Journal (Cloud Sync Edition)
--- To be executed manually in the Supabase Online SQL Editor.
-
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
--- 1. USERS TABLE
-CREATE TABLE IF NOT EXISTS users (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  username TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL,
+-- Fresh install, PostgreSQL 15+. Fail on pre-existing application tables.
+CREATE TABLE public.profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  display_name TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- 2. ACCOUNTS TABLE
-CREATE TABLE IF NOT EXISTS accounts (
+CREATE TABLE public.accounts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL DEFAULT auth.uid() REFERENCES public.profiles(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   broker_or_firm TEXT NOT NULL DEFAULT '',
   account_type TEXT NOT NULL DEFAULT 'Personal',
@@ -24,18 +18,20 @@ CREATE TABLE IF NOT EXISTS accounts (
   default_risk_percent NUMERIC NOT NULL DEFAULT 1.0,
   daily_loss_limit_percent NUMERIC DEFAULT 0,
   max_drawdown_percent NUMERIC DEFAULT 0,
+  consistency_rate_percent NUMERIC DEFAULT 0,
   trading_style TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'Active',
   notes TEXT DEFAULT '',
   is_archived BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_id, id)
 );
 
 -- 3. SETUPS TABLE
-CREATE TABLE IF NOT EXISTS setups (
+CREATE TABLE public.setups (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL DEFAULT auth.uid() REFERENCES public.profiles(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   description TEXT DEFAULT '',
   market TEXT DEFAULT '',
@@ -54,13 +50,16 @@ CREATE TABLE IF NOT EXISTS setups (
   status TEXT NOT NULL DEFAULT 'Active',
   is_archived BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_id, id)
 );
 
 -- 4. SETUP CHECKLIST ITEMS TABLE
-CREATE TABLE IF NOT EXISTS setup_checklist_items (
+CREATE TABLE public.setup_checklist_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  setup_id UUID NOT NULL REFERENCES setups(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL DEFAULT auth.uid(),
+  setup_id UUID NOT NULL,
+  FOREIGN KEY (user_id, setup_id) REFERENCES public.setups(user_id, id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   description TEXT DEFAULT '',
   required BOOLEAN NOT NULL DEFAULT FALSE,
@@ -71,19 +70,21 @@ CREATE TABLE IF NOT EXISTS setup_checklist_items (
 );
 
 -- 5. TAGS TABLE
-CREATE TABLE IF NOT EXISTS tags (
+CREATE TABLE public.tags (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL DEFAULT auth.uid() REFERENCES public.profiles(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   color TEXT DEFAULT '#64748b'
 );
 
 -- 6. TRADES TABLE
-CREATE TABLE IF NOT EXISTS trades (
+CREATE TABLE public.trades (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  setup_id UUID REFERENCES setups(id) ON DELETE SET NULL,
+  user_id UUID NOT NULL DEFAULT auth.uid() REFERENCES public.profiles(id) ON DELETE CASCADE,
+  account_id UUID NOT NULL,
+  FOREIGN KEY (user_id, account_id) REFERENCES public.accounts(user_id, id) ON DELETE CASCADE,
+  setup_id UUID,
+  FOREIGN KEY (user_id, setup_id) REFERENCES public.setups(user_id, id) ON DELETE SET NULL (setup_id),
   symbol TEXT NOT NULL,
   direction TEXT NOT NULL DEFAULT 'Long',
   status TEXT NOT NULL DEFAULT 'Draft',
@@ -94,7 +95,7 @@ CREATE TABLE IF NOT EXISTS trades (
   market_condition TEXT DEFAULT '',
   tags TEXT[] NOT NULL DEFAULT '{}',
   violations TEXT[] NOT NULL DEFAULT '{}',
-  
+
   -- Planned Execution
   planned_entry NUMERIC,
   planned_stop_loss NUMERIC,
@@ -102,31 +103,33 @@ CREATE TABLE IF NOT EXISTS trades (
   planned_risk_percent NUMERIC,
   planned_risk_amount NUMERIC,
   planned_rr NUMERIC,
+  planned_lot_size NUMERIC,
   planned_position_size NUMERIC,
   planned_point_value NUMERIC,
   planned_contract_size NUMERIC,
   planned_leverage NUMERIC,
-  
+
   -- Actual Execution
   actual_entry NUMERIC,
   actual_exit NUMERIC,
+  actual_lot_size NUMERIC,
   actual_position_size NUMERIC,
   actual_fees NUMERIC DEFAULT 0,
   actual_commission NUMERIC DEFAULT 0,
   actual_swap NUMERIC DEFAULT 0,
   actual_slippage NUMERIC DEFAULT 0,
   actual_exit_reason TEXT DEFAULT '',
-  
+
   -- Results
   result_status TEXT DEFAULT '',
   result_net_pl NUMERIC DEFAULT 0,
   result_gross_pl NUMERIC DEFAULT 0,
   result_r_multiple NUMERIC DEFAULT 0,
   result_holding_time_minutes INTEGER,
-  
+
   -- Immutable Point-in-Time Checklist Snapshot
   checklist_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
-  
+
   -- Psychology Ratings
   psych_pre_trade_emotion TEXT DEFAULT 'Neutral',
   psych_confidence_rating INTEGER DEFAULT 5,
@@ -135,7 +138,7 @@ CREATE TABLE IF NOT EXISTS trades (
   psych_patience_rating INTEGER DEFAULT 5,
   psych_energy_rating INTEGER DEFAULT 5,
   psych_post_trade_emotion TEXT,
-  
+
   -- Quality Scores & Generated Column
   quality_setup INTEGER DEFAULT 0,
   quality_execution INTEGER DEFAULT 0,
@@ -145,7 +148,7 @@ CREATE TABLE IF NOT EXISTS trades (
   quality_overall NUMERIC GENERATED ALWAYS AS (
     (COALESCE(quality_setup, 0) + COALESCE(quality_execution, 0) + COALESCE(quality_risk_management, 0) + COALESCE(quality_psychology, 0) + COALESCE(quality_discipline, 0)) / 5.0
   ) STORED,
-  
+
   -- Journal Entry
   journal_thesis TEXT DEFAULT '',
   journal_what_went_well TEXT DEFAULT '',
@@ -158,16 +161,19 @@ CREATE TABLE IF NOT EXISTS trades (
   journal_revenge_or_overtraded BOOLEAN NOT NULL DEFAULT FALSE,
   journal_lessons_learned TEXT DEFAULT '',
   journal_what_to_do_differently TEXT DEFAULT '',
-  
+
   is_archived BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_id, id)
 );
 
 -- 7. TRADE EXITS TABLE
-CREATE TABLE IF NOT EXISTS trade_exits (
+CREATE TABLE public.trade_exits (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  trade_id UUID NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL DEFAULT auth.uid(),
+  trade_id UUID NOT NULL,
+  FOREIGN KEY (user_id, trade_id) REFERENCES public.trades(user_id, id) ON DELETE CASCADE,
   level_name TEXT NOT NULL,
   exit_price NUMERIC NOT NULL,
   size_percent NUMERIC NOT NULL,
@@ -179,30 +185,37 @@ CREATE TABLE IF NOT EXISTS trade_exits (
 );
 
 -- 8. TRADE SCREENSHOTS TABLE
-CREATE TABLE IF NOT EXISTS trade_screenshots (
+CREATE TABLE public.trade_screenshots (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  trade_id UUID NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL DEFAULT auth.uid(),
+  trade_id UUID NOT NULL,
+  FOREIGN KEY (user_id, trade_id) REFERENCES public.trades(user_id, id) ON DELETE CASCADE,
   category TEXT NOT NULL DEFAULT 'Other',
   caption TEXT DEFAULT '',
-  storage_path TEXT NOT NULL,
+  storage_path TEXT NOT NULL CHECK (
+    storage_path LIKE user_id::text || '/_%'
+    AND storage_path !~ '(^|/)[.]{1,2}(/|$)'
+  ),
   preview_url TEXT,
   order_index INTEGER NOT NULL DEFAULT 1,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- 9. TRADE TIMELINE EVENTS TABLE
-CREATE TABLE IF NOT EXISTS trade_timeline_events (
+CREATE TABLE public.trade_timeline_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  trade_id UUID NOT NULL REFERENCES trades(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL DEFAULT auth.uid(),
+  trade_id UUID NOT NULL,
+  FOREIGN KEY (user_id, trade_id) REFERENCES public.trades(user_id, id) ON DELETE CASCADE,
   event_type TEXT NOT NULL,
   description TEXT DEFAULT '',
   event_timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- 10. TRADING DAYS TABLE
-CREATE TABLE IF NOT EXISTS trading_days (
+CREATE TABLE public.trading_days (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL DEFAULT auth.uid() REFERENCES public.profiles(id) ON DELETE CASCADE,
   day DATE NOT NULL,
   did_trade BOOLEAN NOT NULL DEFAULT FALSE,
   trade_count INTEGER NOT NULL DEFAULT 0,
@@ -221,14 +234,16 @@ CREATE TABLE IF NOT EXISTS trading_days (
 );
 
 -- 11. SETTINGS TABLE
-CREATE TABLE IF NOT EXISTS settings (
-  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+CREATE TABLE public.settings (
+  user_id UUID DEFAULT auth.uid() PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
   theme TEXT NOT NULL DEFAULT 'Light',
   currency TEXT NOT NULL DEFAULT '$',
   date_format TEXT NOT NULL DEFAULT 'YYYY-MM-DD',
   timezone TEXT NOT NULL DEFAULT 'UTC',
-  default_account_id UUID REFERENCES accounts(id) ON DELETE SET NULL,
-  default_setup_id UUID REFERENCES setups(id) ON DELETE SET NULL,
+  default_account_id UUID,
+  FOREIGN KEY (user_id, default_account_id) REFERENCES public.accounts(user_id, id) ON DELETE SET NULL (default_account_id),
+  default_setup_id UUID,
+  FOREIGN KEY (user_id, default_setup_id) REFERENCES public.setups(user_id, id) ON DELETE SET NULL (default_setup_id),
   default_risk_percent NUMERIC NOT NULL DEFAULT 1.0,
   normal_risk_max_percent NUMERIC DEFAULT 1.5,
   warning_risk_max_percent NUMERIC DEFAULT 3.0,
@@ -242,73 +257,39 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- INDEXES FOR PERFORMANCE
-CREATE INDEX IF NOT EXISTS idx_accounts_user_id ON accounts(user_id);
-CREATE INDEX IF NOT EXISTS idx_setups_user_id ON setups(user_id);
-CREATE INDEX IF NOT EXISTS idx_trades_user_id ON trades(user_id);
-CREATE INDEX IF NOT EXISTS idx_trades_account_id ON trades(account_id);
-CREATE INDEX IF NOT EXISTS idx_trades_setup_id ON trades(setup_id);
-CREATE INDEX IF NOT EXISTS idx_trades_trade_date ON trades(trade_date);
-CREATE INDEX IF NOT EXISTS idx_trading_days_user_day ON trading_days(user_id, day);
+CREATE INDEX trades_account ON public.trades (user_id, account_id);
+CREATE INDEX trades_setup ON public.trades (user_id, setup_id);
+CREATE INDEX trades_date ON public.trades (user_id, trade_date);
+CREATE INDEX tags_owner ON public.tags (user_id);
+CREATE INDEX checklist_setup ON public.setup_checklist_items (user_id, setup_id);
+CREATE INDEX exits_trade ON public.trade_exits (user_id, trade_id);
+CREATE INDEX screenshots_trade ON public.trade_screenshots (user_id, trade_id);
+CREATE INDEX events_trade ON public.trade_timeline_events (user_id, trade_id);
 
--- POSTGRES TRIGGER: Automatic Account Balance Recalculation on Closed Trades
-CREATE OR REPLACE FUNCTION update_account_current_balance()
-RETURNS TRIGGER AS $$
+-- Remove Supabase default grants, including TRUNCATE, which bypasses RLS.
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.profiles FROM PUBLIC, anon, authenticated;
+GRANT SELECT, UPDATE (display_name) ON public.profiles TO authenticated;
+CREATE POLICY own_profile ON public.profiles TO authenticated
+  USING (id = (SELECT auth.uid())) WITH CHECK (id = (SELECT auth.uid()));
+
+DO $$
 DECLARE
-  target_account_id UUID;
-  total_net_pl NUMERIC;
-  acc_initial_balance NUMERIC;
+  t text;
 BEGIN
-  IF TG_OP = 'DELETE' THEN
-    target_account_id := OLD.account_id;
-  ELSE
-    target_account_id := NEW.account_id;
-  END IF;
-
-  IF target_account_id IS NULL THEN
-    RETURN NULL;
-  END IF;
-
-  -- Sum net P&L across all closed non-archived trades for this account
-  SELECT COALESCE(SUM(result_net_pl), 0)
-  INTO total_net_pl
-  FROM trades
-  WHERE account_id = target_account_id 
-    AND status = 'Closed' 
-    AND (is_archived IS NOT TRUE);
-
-  -- Fetch account initial balance
-  SELECT initial_balance
-  INTO acc_initial_balance
-  FROM accounts
-  WHERE id = target_account_id;
-
-  IF acc_initial_balance IS NOT NULL THEN
-    UPDATE accounts
-    SET current_balance = acc_initial_balance + total_net_pl,
-        updated_at = NOW()
-    WHERE id = target_account_id;
-  END IF;
-
-  RETURN NULL;
+  FOREACH t IN ARRAY ARRAY[
+    'accounts', 'setups', 'setup_checklist_items', 'tags', 'trades',
+    'trade_exits', 'trade_screenshots', 'trade_timeline_events', 'trading_days', 'settings'
+  ] LOOP
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
+    EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC, anon, authenticated', t);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON public.%I TO authenticated', t);
+    IF t <> 'settings' THEN
+      EXECUTE format('GRANT DELETE ON public.%I TO authenticated', t);
+    END IF;
+    EXECUTE format('CREATE POLICY own_rows ON public.%I TO authenticated
+      USING (user_id = (SELECT auth.uid()))
+      WITH CHECK (user_id = (SELECT auth.uid()))', t);
+  END LOOP;
 END;
-$$ LANGUAGE plpgsql;
-
-DROP TRIGGER IF EXISTS trg_recalculate_account_balance ON trades;
-CREATE TRIGGER trg_recalculate_account_balance
-AFTER INSERT OR UPDATE OR DELETE ON trades
-FOR EACH ROW
-EXECUTE FUNCTION update_account_current_balance();
-
--- DISABLE RLS TO PREVENT SILENT ACCESS BLOCKING
-ALTER TABLE users DISABLE ROW LEVEL SECURITY;
-ALTER TABLE accounts DISABLE ROW LEVEL SECURITY;
-ALTER TABLE setups DISABLE ROW LEVEL SECURITY;
-ALTER TABLE setup_checklist_items DISABLE ROW LEVEL SECURITY;
-ALTER TABLE tags DISABLE ROW LEVEL SECURITY;
-ALTER TABLE trades DISABLE ROW LEVEL SECURITY;
-ALTER TABLE trade_exits DISABLE ROW LEVEL SECURITY;
-ALTER TABLE trade_screenshots DISABLE ROW LEVEL SECURITY;
-ALTER TABLE trade_timeline_events DISABLE ROW LEVEL SECURITY;
-ALTER TABLE trading_days DISABLE ROW LEVEL SECURITY;
-ALTER TABLE settings DISABLE ROW LEVEL SECURITY;
+$$;
