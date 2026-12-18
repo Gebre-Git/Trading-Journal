@@ -20,7 +20,7 @@ Browser (phone)  ──┐
 Browser (PC)     ──┘        ├── Postgres  (accounts, setups, setup_checklist_items,
                              │              trades, trade_exits, trade_screenshots,
                              │              trade_timeline_events, trading_days,
-                             │              tags, settings, users)
+                             │              tags, settings, profiles)
                              └── Storage bucket: trade-screenshots
 ```
 
@@ -34,10 +34,9 @@ Both devices run the same static React build and talk directly to the same Supab
 │   ├── design.md            # UI/styling rules for this project
 │   └── schema.md            # human-readable description of the schema
 ├── supabase/
-│   └── migrations/
-│       ├── 0001_init.sql     # each file is a plain, standalone SQL script
-│       ├── 0002_disable_rls.sql
-│       └── ...                # kept for history
+│   ├── setup.sql             # run once on an empty project
+│   └── migrations/           # source SQL in execution order
+
 ├── dev-server.js
 ├── index.html
 ├── package.json
@@ -86,29 +85,26 @@ Both devices run the same static React build and talk directly to the same Supab
 | `IndexedDB` | Removed once Supabase version is verified working. |
 | `Screenshot handling` | Replaced by Supabase Storage bucket `trade-screenshots`. |
 
-## 5. New: Authentication
+## 5. Authentication
 
-- Username + password auth against `users` table (`username` + `password_hash`).
-- Session stored in `localStorage` (`user_id` + `username`).
-- All queries filtered by `user_id = <current session's user_id>`.
+Supabase Auth registration creates a profile, default settings and a starter account. The legacy frontend still needs Supabase sessions and private screenshot downloads.
 
 ## 6. Data flow — App-computed vs. Database-computed
 
-- **Postgres Trigger:** `accounts.current_balance` = `initial_balance + sum(result_net_pl)` over `status = 'Closed'` trades.
+- **Postgres Trigger:** `accounts.current_balance` = `initial_balance + sum(result_net_pl)` over non-archived `status = 'Closed'` trades.
 - **Postgres Generated Column:** `quality_overall` = `(quality_setup + quality_execution + quality_risk_management + quality_psychology + quality_discipline) / 5.0`.
 - **App-computed:** `planned_*`, `actual_*`, `result_*`, and Analytics aggregations (`winRate`, `profitFactor`, `expectancy`, `drawdown`).
 - **Immutable Rule:** `trades.checklist_snapshot` is an immutable JSONB point-in-time copy taken at trade creation/edit time.
 
-## 7. Security & Auth Stance
-- No OAuth/Email verification.
-- Passwords hashed with `bcryptjs`.
-- RLS disabled (`ALTER TABLE <table_name> DISABLE ROW LEVEL SECURITY;`) as queries are filtered by `user_id` at the application layer for this two-user system.
+## 7. Security and storage
+
+Authenticated requests use owner-only RLS. Composite foreign keys enforce ownership across parent and child records. Private screenshot objects require both matching owner metadata and a path beginning with the user's UUID followed by a slash.
 
 ## 8. Environment / Config
 - `.env.local`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
 
 ## 9. Build Order
-1. Write `supabase/migrations/0001_init.sql` & hand to owner.
+1. Apply `supabase/setup.sql` manually on a fresh project.
 2. Build `LoginPage.tsx` & session context.
 3. Rewrite `database.ts` to use `@supabase/supabase-js`.
 4. Update `JournalContext.tsx` to handle async Supabase queries.

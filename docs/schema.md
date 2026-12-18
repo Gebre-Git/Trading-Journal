@@ -4,13 +4,14 @@
 
 ## Table: `trade_exits`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
 | Column | Type | Nullable |
 |---|---|---|
 | id | uuid | NO |
+| user_id | uuid | NO |
 | trade_id | uuid | NO |
 | level_name | text | NO |
 | exit_price | numeric | NO |
@@ -23,40 +24,39 @@
 
 ### Relationships
 
-- `trade_id` references `trades`(`id`)
+- `user_id`, `trade_id` references `trades`(`user_id`, `id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_rows` requires the authenticated user’s ID in `user_id` for reads and writes.
 
 ---
 
-## Table: `users`
+## Table: `profiles`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
 | Column | Type | Nullable |
 |---|---|---|
 | id | uuid | NO |
-| username | text | NO |
-| password_hash | text | NO |
+| display_name | text | NO |
 | created_at | timestamp with time zone | NO |
 
 ### Relationships
 
-*No foreign keys*
+- `id` references `auth.users`(`id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_profile` allows authenticated users to read their profile and edit only their display name.
 
 ---
 
 ## Table: `accounts`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
@@ -83,17 +83,17 @@
 
 ### Relationships
 
-- `user_id` references `users`(`id`)
+- `user_id` references `profiles`(`id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_rows` requires the authenticated user’s ID in `user_id` for reads and writes.
 
 ---
 
 ## Table: `setups`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
@@ -123,23 +123,24 @@
 
 ### Relationships
 
-- `user_id` references `users`(`id`)
+- `user_id` references `profiles`(`id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_rows` requires the authenticated user’s ID in `user_id` for reads and writes.
 
 ---
 
 ## Table: `setup_checklist_items`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
 | Column | Type | Nullable |
 |---|---|---|
 | id | uuid | NO |
+| user_id | uuid | NO |
 | setup_id | uuid | NO |
 | name | text | NO |
 | description | text | YES |
@@ -151,17 +152,17 @@
 
 ### Relationships
 
-- `setup_id` references `setups`(`id`)
+- `user_id`, `setup_id` references `setups`(`user_id`, `id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_rows` requires the authenticated user’s ID in `user_id` for reads and writes.
 
 ---
 
 ## Table: `tags`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
@@ -174,23 +175,24 @@
 
 ### Relationships
 
-- `user_id` references `users`(`id`)
+- `user_id` references `profiles`(`id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_rows` requires the authenticated user’s ID in `user_id` for reads and writes.
 
 ---
 
 ## Table: `trade_screenshots`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
 | Column | Type | Nullable |
 |---|---|---|
 | id | uuid | NO |
+| user_id | uuid | NO |
 | trade_id | uuid | NO |
 | category | text | NO |
 | caption | text | YES |
@@ -201,23 +203,24 @@
 
 ### Relationships
 
-- `trade_id` references `trades`(`id`)
+- `user_id`, `trade_id` references `trades`(`user_id`, `id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_rows` requires the authenticated user’s ID in `user_id` for reads and writes.
 
 ---
 
 ## Table: `trade_timeline_events`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
 | Column | Type | Nullable |
 |---|---|---|
 | id | uuid | NO |
+| user_id | uuid | NO |
 | trade_id | uuid | NO |
 | event_type | text | NO |
 | description | text | YES |
@@ -225,17 +228,17 @@
 
 ### Relationships
 
-- `trade_id` references `trades`(`id`)
+- `user_id`, `trade_id` references `trades`(`user_id`, `id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_rows` requires the authenticated user’s ID in `user_id` for reads and writes.
 
 ---
 
 ## Table: `trading_days`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
@@ -260,17 +263,17 @@
 
 ### Relationships
 
-- `user_id` references `users`(`id`)
+- `user_id` references `profiles`(`id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_rows` requires the authenticated user’s ID in `user_id` for reads and writes.
 
 ---
 
 ## Table: `settings`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
@@ -297,19 +300,19 @@
 
 ### Relationships
 
-- `default_setup_id` references `setups`(`id`)
-- `user_id` references `users`(`id`)
-- `default_account_id` references `accounts`(`id`)
+- `user_id`, `default_setup_id` references `setups`(`user_id`, `id`)
+- `user_id` references `profiles`(`id`)
+- `user_id`, `default_account_id` references `accounts`(`user_id`, `id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_rows` requires the authenticated user’s ID in `user_id` for reads and writes.
 
 ---
 
 ## Table: `trades`
 
-**Row Level Security (RLS) Enabled:** false
+**Row Level Security (RLS) Enabled:** true
 
 ### Columns
 
@@ -385,10 +388,10 @@
 
 ### Relationships
 
-- `user_id` references `users`(`id`)
-- `account_id` references `accounts`(`id`)
-- `setup_id` references `setups`(`id`)
+- `user_id` references `profiles`(`id`)
+- `user_id`, `account_id` references `accounts`(`user_id`, `id`)
+- `user_id`, `setup_id` references `setups`(`user_id`, `id`)
 
 ### RLS Policies
 
-*No policies defined*
+`own_rows` requires the authenticated user’s ID in `user_id` for reads and writes.
