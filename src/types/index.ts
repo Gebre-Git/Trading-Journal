@@ -153,8 +153,7 @@ export interface TradeScreenshot {
   tradeId: string;
   category: ScreenshotCategory;
   caption: string;
-  storageKey: string; // reference to IndexedDB blob key
-  previewUrl?: string; // transient object URL
+  storageKey: string; // owner-prefixed path in private Storage
   order: number;
   createdAt: string;
 }

@@ -18,28 +18,10 @@ export const LazyImage: React.FC<LazyImageProps> = ({ storageKey, alt, className
     let isMounted = true;
 
     const loadImage = async () => {
-      // Guard: empty or invalid key → show placeholder immediately
-      if (!storageKey || storageKey.trim() === '' || storageKey.startsWith('{')) {
-        if (isMounted) { setError(true); setLoading(false); }
-        return;
-      }
-
       try {
         setLoading(true);
         setError(false);
-
-        // Inline data URLs render directly
-        if (storageKey.startsWith('data:')) {
-          if (isMounted) { setImageUrl(storageKey); }
-          return;
-        }
-
-        // Full HTTP URLs render directly
-        if (storageKey.startsWith('http')) {
-          if (isMounted) { setImageUrl(storageKey); }
-          return;
-        }
-
+        setImageUrl(null);
         const url = await getScreenshotUrl(storageKey);
         if (url && isMounted) {
           setImageUrl(url);
@@ -91,7 +73,7 @@ export const LazyImage: React.FC<LazyImageProps> = ({ storageKey, alt, className
       alt={alt}
       className={`${className} cursor-pointer hover:opacity-95 transition-opacity`}
       onClick={onClick}
-      loading="lazy"
+      referrerPolicy="no-referrer"
       onError={() => setError(true)}
     />
   );

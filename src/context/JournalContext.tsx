@@ -47,7 +47,7 @@ interface JournalContextType {
   refreshData: () => Promise<void>;
   exportBackup: () => Promise<Blob>;
   importBackup: (file: File) => Promise<{ success: boolean; message: string }>;
-  saveScreenshotBlob: (key: string, blob: Blob) => Promise<string>;
+  saveScreenshotBlob: (blob: Blob) => Promise<string>;
   getScreenshotUrl: (key: string) => Promise<string | null>;
 }
 
@@ -363,12 +363,12 @@ const UserJournal: React.FC<{ children: ReactNode; userId: string; logout: () =>
     }
   };
 
-  const saveScreenshotBlob = async (key: string, blob: Blob): Promise<string> => {
-    return await dbService.saveScreenshotBlob(key, blob);
+  const saveScreenshotBlob = async (blob: Blob): Promise<string> => {
+    return await dbService.saveScreenshotBlob(userId, blob);
   };
 
   const getScreenshotUrl = async (key: string): Promise<string | null> => {
-    return await dbService.getScreenshotUrl(key);
+    return await dbService.getScreenshotUrl(key, userId);
   };
 
   if (loadFailed) {

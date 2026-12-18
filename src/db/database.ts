@@ -17,6 +17,14 @@ export interface AppDatabaseData {
   settings: Settings;
 }
 
+function assertScreenshotOwner(path: string, userId: string) {
+  const [owner, ...segments] = path.split('/');
+  if (owner !== userId || !segments.length ||
+      segments.some(segment => !/^[a-zA-Z0-9_.-]+$/.test(segment) || segment === '.' || segment === '..')) {
+    throw new Error('Invalid screenshot path for this account.');
+  }
+}
+
 class SupabaseDatabaseService {
 
   // ==========================================
@@ -278,7 +286,6 @@ class SupabaseDatabaseService {
         category: row.category || 'Other',
         caption: row.caption || '',
         storageKey: row.storage_path, // Maps storage_path to storageKey for LazyImage compatibility
-        previewUrl: row.preview_url || undefined,
         order: row.order_index || 1,
         createdAt: row.created_at
       });
@@ -395,6 +402,7 @@ class SupabaseDatabaseService {
   }
 
   async saveTrade(trade: Trade, userId: string): Promise<Trade> {
+    for (const image of trade.screenshots ?? []) assertScreenshotOwner(image.storageKey, userId);
     const isNew = !isValidUUID(trade.id);
     const tradeRow: Record<string, any> = {
       user_id: userId,
@@ -512,7 +520,6 @@ class SupabaseDatabaseService {
           category: s.category,
           caption: s.caption,
           storage_path: s.storageKey,
-          preview_url: s.previewUrl,
           order_index: s.order || idx + 1
         };
         if (isValidUUID(s.id)) row.id = s.id;
@@ -693,38 +700,26 @@ class SupabaseDatabaseService {
   // ==========================================
   // SCREENSHOT STORAGE (SUPABASE BUCKET: trade-screenshots)
   // ==========================================
-  async saveScreenshotBlob(storageKey: string, fileOrBlob: File | Blob): Promise<string> {
-    const filePath = `screenshots/${storageKey}`;
-    const { error } = await supabase.storage
-      .from('trade-screenshots')
-      .upload(filePath, fileOrBlob, {
-        upsert: true
-      });
-
-    if (error) {
-      console.warn('Supabase storage upload error:', error.message);
-      // Fallback: return data URL preview if storage bucket is not configured yet
-      return new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result as string);
-        reader.readAsDataURL(fileOrBlob);
-      });
-    }
-
-    return filePath;
+  async saveScreenshotBlob(userId: string, file: Blob): Promise<string> {
+    const path = `${userId}/${crypto.randomUUID()}`;
+    const { error } = await supabase.storage.from('trade-screenshots').upload(path, file, {
+      contentType: file.type, upsert: false
+    });
+    if (error) throw error;
+    return path;
   }
 
-  async getScreenshotUrl(storagePath: string): Promise<string | null> {
-    if (storagePath.startsWith('data:')) {
-      return storagePath;
-    }
-    const { data } = supabase.storage.from('trade-screenshots').getPublicUrl(storagePath);
-    return data?.publicUrl || null;
+  async getScreenshotUrl(path: string, userId: string): Promise<string> {
+    assertScreenshotOwner(path, userId);
+    const { data, error } = await supabase.storage.from('trade-screenshots').createSignedUrl(path, 300);
+    if (error) throw error;
+    return data.signedUrl;
   }
 
-  async deleteScreenshotBlob(storagePath: string): Promise<void> {
-    if (storagePath.startsWith('data:')) return;
-    await supabase.storage.from('trade-screenshots').remove([storagePath]);
+  async deleteScreenshotBlob(path: string, userId: string): Promise<void> {
+    assertScreenshotOwner(path, userId);
+    const { error } = await supabase.storage.from('trade-screenshots').remove([path]);
+    if (error) throw error;
   }
 
   // ==========================================
