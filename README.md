@@ -226,6 +226,12 @@ Stage 2 uses Supabase Auth and private Storage. The current frontend still uses 
 
 [setup.sql](supabase/setup.sql) combines the [ordered migrations](supabase/migrations/) for schema and RLS, triggers, and private screenshot storage in one transaction.
 
+### Refresh the schema reference
+
+After applying database changes, run only [export-schema.sql](supabase/export-schema.sql) in Supabase SQL Editor. Copy the single `markdown` cell as plain text and replace all of [docs/schema.md](docs/schema.md). Review the diff before committing. The live export replaces the pending notice automatically.
+
+The query lists application objects explicitly. It reports client permissions, function signatures and trigger definitions, omitting function bodies and masking unfamiliar SQL string literals. Storage policies are scoped to the journal policy name or an explicit bucket reference.
+
 ### Relational Entity Model
 
 ```
