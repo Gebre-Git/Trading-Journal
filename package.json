@@ -10,7 +10,6 @@
     "preview": "vite preview"
   },
   "devDependencies": {
-    "@types/bcryptjs": "^2.4.6",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
@@ -23,7 +22,6 @@
     "vite": "^6.3.5"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.109.0",
-    "bcryptjs": "^3.0.3"
+    "@supabase/supabase-js": "^2.109.0"
   }
 }

@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { Account, Setup, Trade, TradingDay, Tag, Settings, FilterState } from '../types';
 import { dbService } from '../db/database';
 import { rehydrateTradeResult } from '../utils/calculations';
+import { supabase } from '../db/supabaseClient';
+import { LoadingScreen } from '../components/common/LoadingScreen';
 import { LoginPage } from '../components/auth/LoginPage';
 
 export type AutosaveStatus = 'Saved' | 'Saving...' | 'Unsaved changes' | 'Save failed';
@@ -90,15 +92,45 @@ const defaultSettings: Settings = {
 const JournalContext = createContext<JournalContextType | undefined>(undefined);
 
 export const JournalProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<UserSession | null>(() => {
-    try {
-      const stored = localStorage.getItem('trading_journal_user_session');
-      return stored ? JSON.parse(stored) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [userId, setUserId] = useState<string | null>();
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutFailed, setLogoutFailed] = useState(false);
 
+  useEffect(() => {
+    // INITIAL_SESSION runs after restoration or the OAuth code exchange.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserId(session?.user.app_metadata.provider === 'google' ? session.user.id : null);
+      if (!session) setLogoutFailed(false);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const logout = async () => {
+    setSigningOut(true);
+    try {
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
+      if (error) throw error;
+    } catch {
+      setLogoutFailed(true);
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
+  if (userId === undefined || signingOut) return <LoadingScreen />;
+  if (!userId) return <LoginPage />;
+  if (logoutFailed) return <button onClick={logout}>Sign-out failed. Retry sign-out</button>;
+
+  // Remount the entire journal, including page state and in-flight load callbacks.
+  return <UserJournal key={userId} userId={userId} logout={logout}>{children}</UserJournal>;
+};
+
+const UserJournal: React.FC<{ children: ReactNode; userId: string; logout: () => void }> = ({
+  children, userId, logout
+}) => {
+  const [displayName, setDisplayName] = useState('');
+  const currentUser = { id: userId, username: displayName };
+  const [loadFailed, setLoadFailed] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [setups, setSetups] = useState<Setup[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
@@ -117,28 +149,16 @@ export const JournalProvider: React.FC<{ children: ReactNode }> = ({ children })
     }, 4000);
   };
 
-  const logout = () => {
-    localStorage.removeItem('trading_journal_user_session');
-    setCurrentUser(null);
-    setAccounts([]);
-    setSetups([]);
-    setTrades([]);
-    setTradingDays([]);
-    setTags([]);
-  };
-
   const loadData = async (userId: string) => {
     setIsLoading(true);
+    setLoadFailed(false);
     try {
-      const [accs, stps, trds, days, tgs, stgs] = await Promise.all([
-        dbService.getAllAccounts(userId),
-        dbService.getAllSetups(userId),
-        dbService.getAllTrades(userId),
-        dbService.getAllTradingDays(userId),
-        dbService.getAllTags(userId),
-        dbService.getSettings(userId)
+      const [profile, journal] = await Promise.all([
+        supabase.from('profiles').select('display_name').eq('id', userId).single().throwOnError(),
+        dbService.exportFullData(userId)
       ]);
-
+      setDisplayName(profile.data.display_name.trim() || 'Trader');
+      const { accounts: accs, setups: stps, trades: trds, tradingDays: days, tags: tgs, settings: stgs } = journal;
       setAccounts(accs);
       setSetups(stps);
       setTrades(trds.map(rehydrateTradeResult));
@@ -147,29 +167,22 @@ export const JournalProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (stgs) setSettings(stgs);
 
       setAutosaveStatus('Saved');
-    } catch (err: any) {
-      console.error('Failed to load data from Supabase:', err);
-      showNotification('error', `Cloud Sync error: ${err.message}`);
-      setAutosaveStatus('Save failed');
+    } catch {
+      setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    if (currentUser?.id) {
-      loadData(currentUser.id);
-    } else {
-      setIsLoading(false);
-    }
-  }, [currentUser?.id]);
+    void loadData(userId);
+  }, [userId]);
 
   const resetFilters = () => {
     setFilters(defaultFilters);
   };
 
   const saveAccount = async (account: Account) => {
-    if (!currentUser) return;
     setAutosaveStatus('Saving...');
     try {
       const saved = await dbService.saveAccount(account, currentUser.id);
@@ -205,7 +218,6 @@ export const JournalProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const saveSetup = async (setup: Setup) => {
-    if (!currentUser) return;
     setAutosaveStatus('Saving...');
     try {
       const saved = await dbService.saveSetup(setup, currentUser.id);
@@ -241,7 +253,6 @@ export const JournalProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const saveTrade = async (trade: Trade) => {
-    if (!currentUser) return;
     setAutosaveStatus('Saving...');
     try {
       const saved = await dbService.saveTrade(trade, currentUser.id);
@@ -296,7 +307,6 @@ export const JournalProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const saveDayLog = async (day: TradingDay) => {
-    if (!currentUser) return;
     setAutosaveStatus('Saving...');
     try {
       await dbService.saveTradingDay(day, currentUser.id);
@@ -318,7 +328,6 @@ export const JournalProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const saveSettings = async (newSettings: Settings) => {
-    if (!currentUser) return;
     setAutosaveStatus('Saving...');
     try {
       await dbService.saveSettings(newSettings, currentUser.id);
@@ -338,14 +347,12 @@ export const JournalProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   const exportBackup = async (): Promise<Blob> => {
-    if (!currentUser) throw new Error('User not logged in');
     const fullData = await dbService.exportFullData(currentUser.id);
     const jsonStr = JSON.stringify(fullData, null, 2);
     return new Blob([jsonStr], { type: 'application/json' });
   };
 
   const importBackup = async (file: File): Promise<{ success: boolean; message: string }> => {
-    if (!currentUser) return { success: false, message: 'User not logged in' };
     try {
       const text = await file.text();
       const data = JSON.parse(text);
@@ -365,8 +372,14 @@ export const JournalProvider: React.FC<{ children: ReactNode }> = ({ children })
     return await dbService.getScreenshotUrl(key);
   };
 
-  if (!currentUser) {
-    return <LoginPage onLoginSuccess={(session) => setCurrentUser(session)} />;
+  if (loadFailed) {
+    return (
+      <div role="alert" className="p-6 text-center space-y-3">
+        <p>Unable to load your journal.</p>
+        <button className="underline mr-4" onClick={refreshData}>Retry</button>
+        <button className="underline" onClick={logout}>Sign Out</button>
+      </div>
+    );
   }
 
   return (
