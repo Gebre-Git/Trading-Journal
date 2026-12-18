@@ -51,7 +51,7 @@ Both devices run the same static React build and talk directly to the same Supab
     ├── index.css
     ├── components/
     │   └── auth/
-    │       └── LoginPage.tsx  # plain username/password form
+    │       └── LoginPage.tsx  # Google OAuth sign-in
     ├── context/
     │   └── JournalContext.tsx
     ├── db/
@@ -87,7 +87,7 @@ Both devices run the same static React build and talk directly to the same Supab
 
 ## 5. Authentication
 
-Supabase Auth registration creates a profile, default settings and a starter account. The legacy frontend still needs Supabase sessions and private screenshot downloads.
+Supabase Auth registration creates a profile, default settings and a starter account. The client restores Google sessions through Supabase Auth and mounts a separate journal per user. Only private screenshot paths are stored. Signed preview URLs expire after five minutes.
 
 ## 6. Data flow — App-computed vs. Database-computed
 

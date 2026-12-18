@@ -27,7 +27,7 @@ The Ayzoh Enji Trading Journal was architected to serve as a **single source of 
 
 ### 🔐 1. Authentication and data ownership
 
-Stage 2 uses Supabase Auth and private Storage. The current frontend still uses legacy login and public screenshot URLs. Both need integration before the app can use this schema.
+Google sign-in uses Supabase Auth with PKCE. The journal loads the authenticated profile and resets all page state on account changes.
 
 - **Scoped Multi-Tenancy**: Every database transaction (accounts, setups, trades, daily logs, tags, settings) is strictly partitioned by `user_id`.
 - **First-Time User Auto-Seeding**: Automatically seeds default application settings and a default primary trading account upon new account registration.
@@ -75,7 +75,7 @@ Stage 2 uses Supabase Auth and private Storage. The current frontend still uses 
    - Real-time weighted average exit price and weighted realized R computation.
 5. **Step 5: Review, Chart Screenshots & Storage**:
    - Trade thesis and execution reasoning notes.
-   - Direct screenshot upload to Supabase Storage bucket (`trade-screenshots`) with local preview fallback.
+   - Direct screenshot upload to Supabase Storage bucket (`trade-screenshots`) with owner-scoped paths and five-minute signed preview URLs.
    - Pre-trade psychological ratings (confidence, focus, stress, patience, energy).
 
 ---
@@ -218,7 +218,7 @@ Stage 2 uses Supabase Auth and private Storage. The current frontend still uses 
 | **Styling System** | **Tailwind CSS 3.4** | Utility-first styling following high-density trading workstation design rules (slate/emerald/rose/amber palettes, monospace typography for numerical fields). |
 | **Backend & Database** | **Supabase (PostgreSQL 15+)** | Single source of truth. ACID-compliant relational schema, server-side triggers, and JSONB document columns. |
 | **Object Storage** | **Supabase Storage** | S3-compatible asset store bucket (`trade-screenshots`) for full-resolution chart imagery. |
-| **Authentication** | Supabase Auth | The database uses Auth identities. Frontend integration is pending. |
+| **Authentication** | Supabase Auth | Google OAuth with SDK-managed sessions. |
 
 ---
 
@@ -437,7 +437,7 @@ $$\text{Condition: } \max(\text{Individual Trade P\&L}) \le \text{Consistency Li
 │   │   └── zip.ts                       # Snapshot archive export/import utilities
 │   ├── components/
 │   │   ├── auth/
-│   │   │   └── LoginPage.tsx            # Sign in & registration modal
+│   │   │   └── LoginPage.tsx            # Google sign-in page
 │   │   ├── layout/
 │   │   │   ├── Header.tsx               # Top header with account badges & title
 │   │   │   ├── Sidebar.tsx              # Desktop navigation sidebar
@@ -490,11 +490,7 @@ npm install
 ```
 
 ### 3. Configure Supabase Environment Variables
-Create a `.env.local` file in the project root:
-```env
-VITE_SUPABASE_URL=https://your-project-ref.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-public-key
-```
+Copy `.env.example` to `.env.local` for a new installation. Set the project URL and publishable or legacy anon key. Never use a privileged key in Vite. Enable Google in Supabase Auth and allow the exact app return URL for each deployment, including `http://localhost:3000/` for local development.
 
 ### 4. Apply Database Migrations
 For a fresh Supabase project (PostgreSQL 15+), open **SQL Editor → New query**, paste all of [supabase/setup.sql](supabase/setup.sql), and click **Run** once before registering users. This includes every migration. Skip the individual files.
@@ -505,7 +501,11 @@ Registration provisions a profile, settings, and a starter account. Upload scree
 ```bash
 npm run dev
 ```
-Access the application locally at `http://localhost:5173`.
+Open the URL printed by Vite (normally `http://localhost:3000/`).
+
+Run `npm run test:auth` for an isolated browser test with mocked Supabase responses. Set `CHROMIUM_PATH` if Chromium is installed outside `/usr/bin/chromium`.
+
+For a live check, sign in with Google and reload. Verify one starter account, save a trade with a screenshot, and reopen it. Sign out and use a second Google account to verify the first journal is absent. Return to the first account and confirm the trade and screenshot persist without another starter account.
 
 ### 6. Build for Production
 ```bash
