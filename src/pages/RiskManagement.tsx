@@ -1,3 +1,4 @@
+import { openRisk as remainingRisk } from '../utils/calculations';
 import React from 'react';
 import { useJournal } from '../context/JournalContext';
 
@@ -5,15 +6,15 @@ export const RiskManagement: React.FC = () => {
   const { accounts, trades, settings } = useJournal();
 
   // Find all Open positions
-  const openTrades = trades.filter(t => t.status === 'Open');
+  const openTrades = trades.filter(t => t.status === 'Open' && !t.isArchived);
 
   // Compute total open risk across all positions
-  const totalOpenRiskAmount = openTrades.reduce((sum, t) => sum + (t.planned?.riskAmount || 0), 0);
+  const totalOpenRiskAmount = openTrades.reduce((sum, t) => sum + remainingRisk(t), 0);
 
   // Breakdown 1: Open Risk by Account
   const riskByAccount = accounts.map(acc => {
     const accOpenTrades = openTrades.filter(t => t.accountId === acc.id);
-    const openRisk = accOpenTrades.reduce((sum, t) => sum + (t.planned?.riskAmount || 0), 0);
+    const openRisk = accOpenTrades.reduce((sum, t) => sum + remainingRisk(t), 0);
     const openRiskPct = acc.currentBalance > 0 ? (openRisk / acc.currentBalance) * 100 : 0;
     return {
       account: acc,
@@ -30,7 +31,7 @@ export const RiskManagement: React.FC = () => {
     const existing = symbolMap.get(sym) || { count: 0, riskAmount: 0 };
     symbolMap.set(sym, {
       count: existing.count + 1,
-      riskAmount: existing.riskAmount + (t.planned?.riskAmount || 0)
+      riskAmount: existing.riskAmount + remainingRisk(t)
     });
   });
   const riskBySymbol = Array.from(symbolMap.entries()).map(([symbol, val]) => ({
@@ -46,7 +47,7 @@ export const RiskManagement: React.FC = () => {
     const existing = setupMap.get(setupId) || { count: 0, riskAmount: 0 };
     setupMap.set(setupId, {
       count: existing.count + 1,
-      riskAmount: existing.riskAmount + (t.planned?.riskAmount || 0)
+      riskAmount: existing.riskAmount + remainingRisk(t)
     });
   });
   const riskBySetup = Array.from(setupMap.entries()).map(([setupId, val]) => ({

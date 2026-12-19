@@ -1,3 +1,4 @@
+import { filledExits, cashPerPriceUnit, adherence, formatAdherence } from '../utils/calculations';
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
 import { PageId } from '../components/layout/Sidebar';
@@ -27,6 +28,7 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
   const account = accounts.find(a => a.id === trade.accountId);
   const setup = setups.find(s => s.id === trade.setupId);
 
+  const hasResult = trade.status === 'Closed' || (trade.status === 'Open' && filledExits(trade).length > 0);
   const isWin = (trade.result?.netPL || 0) > 0;
   const isLoss = (trade.result?.netPL || 0) < 0;
 
@@ -83,9 +85,9 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
           <div className="text-right">
             <div className="text-[10px] uppercase font-bold text-slate-400">Net Realized P&L</div>
             <div className={`text-2xl font-bold font-mono ${isWin ? 'text-emerald-600' : isLoss ? 'text-rose-600' : 'text-slate-700'}`}>
-              {trade.status === 'Closed' ? `${isWin ? '+' : ''}$${trade.result?.netPL}` : trade.status}
+              {hasResult ? `${isWin ? '+' : ''}$${trade.result?.netPL}` : trade.status}
             </div>
-            {trade.status === 'Closed' && (
+            {hasResult && (
               <div className="text-xs font-bold font-mono text-slate-600 mt-0.5">
                 Realized: <span className={isWin ? 'text-emerald-600' : 'text-rose-600'}>{isWin ? '+' : ''}{trade.result?.rMultiple}R</span>
               </div>
@@ -116,15 +118,16 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
           </div>
           <div>
             <div className="text-slate-400 text-[10px]">Risk Amount ($)</div>
-            <div className="font-bold text-slate-800">${trade.planned?.riskAmount} ({trade.planned?.riskPercent}%)</div>
+            <div className="font-bold text-slate-800">${trade.planned?.riskAmount} ({Number(trade.planned.riskPercent.toFixed(3))}%)</div>
           </div>
           <div>
             <div className="text-slate-400 text-[10px]">Planned Profit ($)</div>
-            <div className="font-bold text-emerald-600">${Number(((trade.planned?.riskAmount || 0) * (trade.planned?.plannedRR || 0)).toFixed(2))}</div>
+            <div className="font-bold text-emerald-600">${Number((Math.abs(trade.planned.takeProfit - trade.planned.entry) *
+              cashPerPriceUnit(trade.planned.lotSize ?? trade.planned.positionSize, trade.planned.contractSize, trade.planned.pointValue)).toFixed(2))}</div>
           </div>
           <div>
             <div className="text-slate-400 text-[10px]">Lot Size</div>
-            <div className="font-bold text-slate-800">{trade.planned?.lotSize ?? '—'}</div>
+            <div className="font-bold text-slate-800">{Number((trade.planned.lotSize ?? trade.planned.positionSize).toPrecision(7))}</div>
           </div>
         </div>
       </div>
@@ -138,7 +141,7 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
           </div>
           <div className="text-right font-mono">
             <span className="text-xs font-bold text-slate-900">{trade.checklistSnapshot?.completed}/{trade.checklistSnapshot?.total} Rules Checked</span>
-            <div className="text-xs font-bold text-emerald-600">{trade.checklistSnapshot?.adherencePercent}% Adherence</div>
+            <div className="text-xs font-bold text-emerald-600">{formatAdherence(adherence(trade.checklistSnapshot))} Adherence</div>
           </div>
         </div>
 
@@ -187,12 +190,12 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
         <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider border-b border-slate-100 pb-2">Process Quality Scores & Reflection</h3>
         
         <div className="grid grid-cols-2 md:grid-cols-6 gap-2 text-center text-xs font-mono bg-slate-50 p-3 rounded border border-slate-200">
-          <div><div className="text-slate-400 text-[10px]">Setup</div><div className="font-bold text-slate-900">{trade.qualityScores?.setup || 8}/10</div></div>
-          <div><div className="text-slate-400 text-[10px]">Execution</div><div className="font-bold text-slate-900">{trade.qualityScores?.execution || 8}/10</div></div>
-          <div><div className="text-slate-400 text-[10px]">Risk Mgmt</div><div className="font-bold text-slate-900">{trade.qualityScores?.riskManagement || 8}/10</div></div>
-          <div><div className="text-slate-400 text-[10px]">Psychology</div><div className="font-bold text-slate-900">{trade.qualityScores?.psychology || 8}/10</div></div>
-          <div><div className="text-slate-400 text-[10px]">Discipline</div><div className="font-bold text-slate-900">{trade.qualityScores?.discipline || 8}/10</div></div>
-          <div><div className="text-slate-400 text-[10px]">Overall</div><div className="font-bold text-emerald-600">{trade.qualityScores?.overall || 8}/10</div></div>
+          <div><div className="text-slate-400 text-[10px]">Setup</div><div className="font-bold text-slate-900">{trade.qualityScores?.setup ? `${trade.qualityScores.setup}/10` : 'N/A'}</div></div>
+          <div><div className="text-slate-400 text-[10px]">Execution</div><div className="font-bold text-slate-900">{trade.qualityScores?.execution ? `${trade.qualityScores.execution}/10` : 'N/A'}</div></div>
+          <div><div className="text-slate-400 text-[10px]">Risk Mgmt</div><div className="font-bold text-slate-900">{trade.qualityScores?.riskManagement ? `${trade.qualityScores.riskManagement}/10` : 'N/A'}</div></div>
+          <div><div className="text-slate-400 text-[10px]">Psychology</div><div className="font-bold text-slate-900">{trade.qualityScores?.psychology ? `${trade.qualityScores.psychology}/10` : 'N/A'}</div></div>
+          <div><div className="text-slate-400 text-[10px]">Discipline</div><div className="font-bold text-slate-900">{trade.qualityScores?.discipline ? `${trade.qualityScores.discipline}/10` : 'N/A'}</div></div>
+          <div><div className="text-slate-400 text-[10px]">Overall</div><div className="font-bold text-emerald-600">{trade.qualityScores?.overall ? `${trade.qualityScores.overall}/10` : 'N/A'}</div></div>
         </div>
 
         {trade.journal?.thesis && (

@@ -20,8 +20,8 @@ export const Accounts: React.FC = () => {
       brokerOrFirm: '',
       accountType: 'PropFirm',
       currency: '$',
-      initialBalance: 10000,
-      currentBalance: 10000,
+      initialBalance: 0,
+      currentBalance: 0,
       consistencyRatePercent: 0,
       dailyLossLimitPercent: 3.0,
       maxDrawdownPercent: 6.0,
@@ -51,7 +51,8 @@ export const Accounts: React.FC = () => {
         accountType: (editingAccount.accountType as AccountType) || 'PropFirm',
         currency: editingAccount.currency || '$',
         initialBalance: Number(editingAccount.initialBalance) || 0,
-        currentBalance: (Number(editingAccount.initialBalance) || 0) + (editingAccount.id ? calculatePortfolioMetrics(trades.filter(t => t.accountId === editingAccount.id), Number(editingAccount.initialBalance) || 0).totalPL : 0),
+        currentBalance: editingAccount.currentBalance ?? 0,
+        defaultRiskPercent: editingAccount.defaultRiskPercent,
         consistencyRatePercent: editingAccount.consistencyRatePercent !== undefined && !isNaN(Number(editingAccount.consistencyRatePercent)) ? Number(editingAccount.consistencyRatePercent) : 0,
         dailyLossLimitPercent: editingAccount.dailyLossLimitPercent !== undefined && !isNaN(Number(editingAccount.dailyLossLimitPercent)) ? Number(editingAccount.dailyLossLimitPercent) : 3.0,
         maxDrawdownPercent: editingAccount.maxDrawdownPercent !== undefined && !isNaN(Number(editingAccount.maxDrawdownPercent)) ? Number(editingAccount.maxDrawdownPercent) : 6.0,
@@ -153,7 +154,7 @@ export const Accounts: React.FC = () => {
                   <div>
                     <div className="text-[10px] text-slate-400 uppercase font-medium">Balance</div>
                     <div className="text-base font-bold font-mono text-slate-900">
-                      {acc.currency}{(acc.initialBalance + totalPL).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                      {acc.currency}{acc.currentBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}
                     </div>
                   </div>
                   <div className="text-right">
@@ -209,7 +210,7 @@ export const Accounts: React.FC = () => {
             </div>
             <div className="bg-slate-50 p-3 rounded border border-slate-100">
               <div className="text-slate-500 text-[11px]">Avg R / Trade</div>
-              <div className="font-bold text-emerald-600 font-mono text-sm mt-0.5">+{metrics.avgR}R</div>
+              <div className="font-bold text-emerald-600 font-mono text-sm mt-0.5">{metrics.avgR > 0 ? '+' : ''}{metrics.avgR}R</div>
             </div>
             <div className="bg-slate-50 p-3 rounded border border-slate-100">
               <div className="text-slate-500 text-[11px]">Max Peak Drawdown</div>
@@ -275,7 +276,7 @@ export const Accounts: React.FC = () => {
                   type="number"
                   step="any"
                   required
-                  value={editingAccount.initialBalance ?? 10000}
+                  value={editingAccount.initialBalance ?? 0}
                   onChange={e => setEditingAccount({ ...editingAccount, initialBalance: parseFloat(e.target.value) || 0 })}
                   className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none font-mono"
                 />

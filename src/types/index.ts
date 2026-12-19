@@ -69,7 +69,7 @@ export interface TradeChecklistSnapshotItem {
 export interface TradeChecklistSnapshot {
   total: number;
   completed: number;
-  adherencePercent: number;
+  adherencePercent: number | null;
   items: TradeChecklistSnapshotItem[];
 }
 
@@ -92,7 +92,7 @@ export interface TradePlanned {
   riskPercent: number;
   riskAmount: number; // $ value
   plannedRR: number;
-  positionSize: number; // lots or units
+  positionSize: number; // lots (one unit per lot by default)
   lotSize?: number; // User-entered lot size
   pointValue?: number;
   contractSize?: number;
