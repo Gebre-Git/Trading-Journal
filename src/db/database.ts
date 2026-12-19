@@ -17,6 +17,14 @@ export interface AppDatabaseData {
   settings: Settings;
 }
 
+function assertScreenshotOwner(path: string, userId: string) {
+  const [owner, ...segments] = path.split('/');
+  if (owner !== userId || !segments.length ||
+      segments.some(segment => !/^[a-zA-Z0-9_.-]+$/.test(segment) || segment === '.' || segment === '..')) {
+    throw new Error('Invalid screenshot path for this account.');
+  }
+}
+
 class SupabaseDatabaseService {
 
   // ==========================================
@@ -29,10 +37,7 @@ class SupabaseDatabaseService {
       .eq('user_id', userId)
       .order('created_at', { ascending: true });
 
-    if (error) {
-      console.error('Error fetching accounts:', error);
-      return [];
-    }
+    if (error) throw error;
 
     return (data || []).map(row => ({
       id: row.id,
@@ -65,7 +70,6 @@ class SupabaseDatabaseService {
       account_type: account.accountType,
       currency: account.currency,
       initial_balance: account.initialBalance,
-      current_balance: account.currentBalance,
       default_risk_percent: account.defaultRiskPercent ?? 1.0,
       daily_loss_limit_percent: account.dailyLossLimitPercent ?? 0,
       max_drawdown_percent: account.maxDrawdownPercent ?? 0,
@@ -77,42 +81,15 @@ class SupabaseDatabaseService {
       updated_at: new Date().toISOString()
     };
 
-    let savedId: string;
-
-    if (isNew) {
-      // INSERT new account — let Supabase generate the UUID
-      const { data, error } = await supabase
-        .from('accounts')
-        .insert(row)
-        .select('id, current_balance')
-        .single();
-
-      if (error) {
-        console.error('Error inserting account:', JSON.stringify(error));
-        throw new Error(error.message || 'Failed to insert account');
-      }
-      savedId = data.id;
-      return { ...account, id: savedId, currentBalance: Number(data.current_balance) };
-    } else {
-      // UPDATE existing account by primary key
-      const { data, error } = await supabase
-        .from('accounts')
-        .update(row)
-        .eq('id', account.id)
-        .select('id, current_balance')
-        .single();
-
-      if (error) {
-        console.error('Error updating account:', JSON.stringify(error));
-        throw new Error(error.message || 'Failed to update account');
-      }
-      return { ...account, id: data.id, currentBalance: Number(data.current_balance) };
-    }
+    if (!isNew) row.id = account.id;
+    const { data } = await supabase.from('accounts').upsert(row)
+      .select('id, current_balance').single().throwOnError();
+    return { ...account, id: data.id, currentBalance: Number(data.current_balance) };
   }
 
-  async deleteAccount(id: string): Promise<void> {
-    const { error } = await supabase.from('accounts').delete().eq('id', id);
-    if (error) throw error;
+  async deleteAccount(id: string, userId: string): Promise<void> {
+    await supabase.from('accounts').delete().eq('user_id', userId).eq('id', id)
+      .select('id').single().throwOnError();
   }
 
   // ==========================================
@@ -125,23 +102,17 @@ class SupabaseDatabaseService {
       .eq('user_id', userId)
       .order('created_at', { ascending: true });
 
-    if (setupsErr) {
-      console.error('Error fetching setups:', setupsErr);
-      return [];
-    }
+    if (setupsErr) throw setupsErr;
 
     if (!setupsData || setupsData.length === 0) return [];
 
-    const setupIds = setupsData.map(s => s.id);
     const { data: itemsData, error: itemsErr } = await supabase
       .from('setup_checklist_items')
       .select('*')
-      .in('setup_id', setupIds)
+      .eq('user_id', userId)
       .order('order_index', { ascending: true });
 
-    if (itemsErr) {
-      console.error('Error fetching setup checklist items:', itemsErr);
-    }
+    if (itemsErr) throw itemsErr;
 
     const itemsBySetupId = new Map<string, SetupChecklistItem[]>();
     (itemsData || []).forEach(row => {
@@ -215,20 +186,18 @@ class SupabaseDatabaseService {
       .upsert(setupRow)
       .select('*')
       .single();
-    if (setupErr) {
-      console.error('Error saving setup:', setupErr);
-      throw setupErr;
-    }
+    if (setupErr) throw setupErr;
     const realSetupId: string = savedSetup.id;
 
     // Save checklist items — always delete by real setup id then re-insert
-    await supabase.from('setup_checklist_items').delete().eq('setup_id', realSetupId);
+    await supabase.from('setup_checklist_items').delete().eq('user_id', userId).eq('setup_id', realSetupId).throwOnError();
 
     let savedChecklist: SetupChecklistItem[] = [];
     if (setup.checklist && setup.checklist.length > 0) {
       // Strip non-UUID item ids so Postgres generates them
       const itemRows = setup.checklist.map((item, idx) => {
         const row: Record<string, any> = {
+          user_id: userId,
           setup_id: realSetupId,
           name: item.name || '',
           description: item.description || '',
@@ -242,12 +211,9 @@ class SupabaseDatabaseService {
 
       const { data: savedItems, error: itemErr } = await supabase
         .from('setup_checklist_items')
-        .insert(itemRows)
+        .insert(itemRows, { defaultToNull: false })
         .select('*');
-      if (itemErr) {
-        console.error('Error saving setup checklist items:', itemErr);
-        throw itemErr;
-      }
+      if (itemErr) throw itemErr;
       savedChecklist = (savedItems || []).map(r => ({
         id: r.id,
         setupId: r.setup_id,
@@ -264,9 +230,9 @@ class SupabaseDatabaseService {
     return { ...setup, id: realSetupId, checklist: savedChecklist };
   }
 
-  async deleteSetup(id: string): Promise<void> {
-    const { error } = await supabase.from('setups').delete().eq('id', id);
-    if (error) throw error;
+  async deleteSetup(id: string, userId: string): Promise<void> {
+    await supabase.from('setups').delete().eq('user_id', userId).eq('id', id)
+      .select('id').single().throwOnError();
   }
 
   // ==========================================
@@ -279,21 +245,20 @@ class SupabaseDatabaseService {
       .eq('user_id', userId)
       .order('trade_date', { ascending: false });
 
-    if (tradesErr) {
-      console.error('Error fetching trades:', tradesErr);
-      return [];
-    }
+    if (tradesErr) throw tradesErr;
 
     if (!tradesData || tradesData.length === 0) return [];
 
-    const tradeIds = tradesData.map(t => t.id);
-
     // Fetch Exits, Screenshots, Timeline events in parallel
     const [exitsRes, screenshotsRes, timelineRes] = await Promise.all([
-      supabase.from('trade_exits').select('*').in('trade_id', tradeIds).order('exit_timestamp', { ascending: true }),
-      supabase.from('trade_screenshots').select('*').in('trade_id', tradeIds).order('order_index', { ascending: true }),
-      supabase.from('trade_timeline_events').select('*').in('trade_id', tradeIds).order('event_timestamp', { ascending: true })
+      supabase.from('trade_exits').select('*').eq('user_id', userId).order('exit_timestamp', { ascending: true }),
+      supabase.from('trade_screenshots').select('*').eq('user_id', userId).order('order_index', { ascending: true }),
+      supabase.from('trade_timeline_events').select('*').eq('user_id', userId).order('event_timestamp', { ascending: true })
     ]);
+
+    for (const result of [exitsRes, screenshotsRes, timelineRes]) {
+      if (result.error) throw result.error;
+    }
 
     const exitsByTradeId = new Map<string, any[]>();
     (exitsRes.data || []).forEach(row => {
@@ -321,7 +286,6 @@ class SupabaseDatabaseService {
         category: row.category || 'Other',
         caption: row.caption || '',
         storageKey: row.storage_path, // Maps storage_path to storageKey for LazyImage compatibility
-        previewUrl: row.preview_url || undefined,
         order: row.order_index || 1,
         createdAt: row.created_at
       });
@@ -438,6 +402,7 @@ class SupabaseDatabaseService {
   }
 
   async saveTrade(trade: Trade, userId: string): Promise<Trade> {
+    for (const image of trade.screenshots ?? []) assertScreenshotOwner(image.storageKey, userId);
     const isNew = !isValidUUID(trade.id);
     const tradeRow: Record<string, any> = {
       user_id: userId,
@@ -520,25 +485,15 @@ class SupabaseDatabaseService {
       .upsert(tradeRow)
       .select('id')
       .single();
-    if (tradeErr) {
-      console.error('Error saving trade record:', tradeErr);
-      console.error('Error details:', JSON.stringify({
-        message: tradeErr.message,
-        code: (tradeErr as any).code,
-        hint: (tradeErr as any).hint,
-        details: (tradeErr as any).details
-      }));
-      console.error('Session being sent:', tradeRow.session);
-      console.error('Timeframe being sent:', tradeRow.timeframe);
-      throw new Error(tradeErr.message || JSON.stringify(tradeErr));
-    }
+    if (tradeErr) throw tradeErr;
     const realTradeId: string = savedTrade.id;
 
     // Save Exits — strip non-UUID ids so Postgres generates them
-    await supabase.from('trade_exits').delete().eq('trade_id', realTradeId);
+    await supabase.from('trade_exits').delete().eq('user_id', userId).eq('trade_id', realTradeId).throwOnError();
     if (trade.exits && trade.exits.length > 0) {
       const exitRows = trade.exits.map(ex => {
         const row: Record<string, any> = {
+          user_id: userId,
           trade_id: realTradeId,
           level_name: ex.levelName,
           exit_price: ex.exitPrice,
@@ -552,32 +507,33 @@ class SupabaseDatabaseService {
         if (isValidUUID(ex.id)) row.id = ex.id;
         return row;
       });
-      await supabase.from('trade_exits').insert(exitRows);
+      await supabase.from('trade_exits').insert(exitRows, { defaultToNull: false }).throwOnError();
     }
 
     // Save Screenshots metadata — strip non-UUID ids
-    await supabase.from('trade_screenshots').delete().eq('trade_id', realTradeId);
+    await supabase.from('trade_screenshots').delete().eq('user_id', userId).eq('trade_id', realTradeId).throwOnError();
     if (trade.screenshots && trade.screenshots.length > 0) {
       const screenshotRows = trade.screenshots.map((s, idx) => {
         const row: Record<string, any> = {
+          user_id: userId,
           trade_id: realTradeId,
           category: s.category,
           caption: s.caption,
           storage_path: s.storageKey,
-          preview_url: s.previewUrl,
           order_index: s.order || idx + 1
         };
         if (isValidUUID(s.id)) row.id = s.id;
         return row;
       });
-      await supabase.from('trade_screenshots').insert(screenshotRows);
+      await supabase.from('trade_screenshots').insert(screenshotRows, { defaultToNull: false }).throwOnError();
     }
 
     // Save Timeline Events — strip non-UUID ids
-    await supabase.from('trade_timeline_events').delete().eq('trade_id', realTradeId);
+    await supabase.from('trade_timeline_events').delete().eq('user_id', userId).eq('trade_id', realTradeId).throwOnError();
     if (trade.timeline && trade.timeline.length > 0) {
       const timelineRows = trade.timeline.map(t => {
         const row: Record<string, any> = {
+          user_id: userId,
           trade_id: realTradeId,
           event_type: t.type,
           description: t.description,
@@ -586,15 +542,15 @@ class SupabaseDatabaseService {
         if (isValidUUID(t.id)) row.id = t.id;
         return row;
       });
-      await supabase.from('trade_timeline_events').insert(timelineRows);
+      await supabase.from('trade_timeline_events').insert(timelineRows, { defaultToNull: false }).throwOnError();
     }
 
     return { ...trade, id: realTradeId };
   }
 
-  async deleteTrade(id: string): Promise<void> {
-    const { error } = await supabase.from('trades').delete().eq('id', id);
-    if (error) throw error;
+  async deleteTrade(id: string, userId: string): Promise<void> {
+    await supabase.from('trades').delete().eq('user_id', userId).eq('id', id)
+      .select('id').single().throwOnError();
   }
 
   // ==========================================
@@ -607,10 +563,7 @@ class SupabaseDatabaseService {
       .eq('user_id', userId)
       .order('day', { ascending: false });
 
-    if (error) {
-      console.error('Error fetching trading days:', error);
-      return [];
-    }
+    if (error) throw error;
 
     return (data || []).map(row => ({
       id: row.id,
@@ -633,7 +586,6 @@ class SupabaseDatabaseService {
 
   async saveTradingDay(tradingDay: TradingDay, userId: string): Promise<void> {
     const row = {
-      id: tradingDay.id,
       user_id: userId,
       day: tradingDay.date,
       did_trade: tradingDay.didTrade,
@@ -650,11 +602,8 @@ class SupabaseDatabaseService {
       updated_at: new Date().toISOString()
     };
 
-    const { error } = await supabase.from('trading_days').upsert(row);
-    if (error) {
-      console.error('Error saving trading day:', error);
-      throw error;
-    }
+    const { error } = await supabase.from('trading_days').upsert(row, { onConflict: 'user_id,day' });
+    if (error) throw error;
   }
 
   // ==========================================
@@ -666,10 +615,7 @@ class SupabaseDatabaseService {
       .select('*')
       .eq('user_id', userId);
 
-    if (error) {
-      console.error('Error fetching tags:', error);
-      return [];
-    }
+    if (error) throw error;
 
     return (data || []).map(row => ({
       id: row.id,
@@ -680,7 +626,7 @@ class SupabaseDatabaseService {
 
   async saveTag(tag: Tag, userId: string): Promise<void> {
     const { error } = await supabase.from('tags').upsert({
-      id: tag.id,
+      id: isValidUUID(tag.id) ? tag.id : undefined,
       user_id: userId,
       name: tag.name,
       color: tag.color
@@ -688,27 +634,25 @@ class SupabaseDatabaseService {
     if (error) throw error;
   }
 
-  async deleteTag(id: string): Promise<void> {
-    const { error } = await supabase.from('tags').delete().eq('id', id);
-    if (error) throw error;
+  async deleteTag(id: string, userId: string): Promise<void> {
+    await supabase.from('tags').delete().eq('user_id', userId).eq('id', id)
+      .select('id').single().throwOnError();
   }
 
   // ==========================================
   // SETTINGS
   // ==========================================
-  async getSettings(userId: string): Promise<Settings | null> {
+  async getSettings(userId: string): Promise<Settings> {
     const { data, error } = await supabase
       .from('settings')
       .select('*')
       .eq('user_id', userId)
       .single();
 
-    if (error || !data) {
-      return null;
-    }
+    if (error) throw error;
 
     return {
-      theme: 'Light',
+      theme: data.theme,
       currency: data.currency || '$',
       dateFormat: data.date_format || 'YYYY-MM-DD',
       timezone: data.timezone || 'UTC',
@@ -750,47 +694,32 @@ class SupabaseDatabaseService {
     };
 
     const { error } = await supabase.from('settings').upsert(row);
-    if (error) {
-      console.error('Error saving settings:', error);
-      throw error;
-    }
+    if (error) throw error;
   }
 
   // ==========================================
   // SCREENSHOT STORAGE (SUPABASE BUCKET: trade-screenshots)
   // ==========================================
-  async saveScreenshotBlob(storageKey: string, fileOrBlob: File | Blob): Promise<string> {
-    const filePath = `screenshots/${storageKey}`;
-    const { error } = await supabase.storage
-      .from('trade-screenshots')
-      .upload(filePath, fileOrBlob, {
-        upsert: true
-      });
-
-    if (error) {
-      console.warn('Supabase storage upload error:', error.message);
-      // Fallback: return data URL preview if storage bucket is not configured yet
-      return new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result as string);
-        reader.readAsDataURL(fileOrBlob);
-      });
-    }
-
-    return filePath;
+  async saveScreenshotBlob(userId: string, file: Blob): Promise<string> {
+    const path = `${userId}/${crypto.randomUUID()}`;
+    const { error } = await supabase.storage.from('trade-screenshots').upload(path, file, {
+      contentType: file.type, upsert: false
+    });
+    if (error) throw error;
+    return path;
   }
 
-  async getScreenshotUrl(storagePath: string): Promise<string | null> {
-    if (storagePath.startsWith('data:')) {
-      return storagePath;
-    }
-    const { data } = supabase.storage.from('trade-screenshots').getPublicUrl(storagePath);
-    return data?.publicUrl || null;
+  async getScreenshotUrl(path: string, userId: string): Promise<string> {
+    assertScreenshotOwner(path, userId);
+    const { data, error } = await supabase.storage.from('trade-screenshots').createSignedUrl(path, 300);
+    if (error) throw error;
+    return data.signedUrl;
   }
 
-  async deleteScreenshotBlob(storagePath: string): Promise<void> {
-    if (storagePath.startsWith('data:')) return;
-    await supabase.storage.from('trade-screenshots').remove([storagePath]);
+  async deleteScreenshotBlob(path: string, userId: string): Promise<void> {
+    assertScreenshotOwner(path, userId);
+    const { error } = await supabase.storage.from('trade-screenshots').remove([path]);
+    if (error) throw error;
   }
 
   // ==========================================
@@ -806,32 +735,13 @@ class SupabaseDatabaseService {
       this.getSettings(userId)
     ]);
 
-    const defaultSettings: Settings = {
-      theme: 'Light',
-      currency: '$',
-      dateFormat: 'YYYY-MM-DD',
-      timezone: 'UTC',
-      defaultAccountId: '',
-      defaultSetupId: '',
-      defaultRiskPercent: 1.0,
-      normalRiskMaxPercent: 1.5,
-      warningRiskMaxPercent: 3.0,
-      criticalRiskMaxPercent: 5.0,
-      autosaveIntervalMs: 2000,
-      autosaveEnabled: true,
-      hardChecklistEnforcement: false,
-      hardRiskWarnings: true,
-      noTradeReminders: true,
-      storagePersisted: true
-    };
-
     return {
       accounts,
       setups,
       trades,
       tradingDays,
       tags,
-      settings: settings || defaultSettings
+      settings
     };
   }
 

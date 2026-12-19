@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { LazyImage } from '../components/common/LazyImage';
 import { useJournal } from '../context/JournalContext';
-import { Trade, TradeExit, TradeChecklistSnapshotItem, ScreenshotCategory, TradeScreenshot } from '../types';
+import { Trade, TradeExit, TradeChecklistSnapshotItem, TradeScreenshot } from '../types';
 import { calculateRiskAndPositionSize, calculateMultiExitResults } from '../utils/calculations';
 import { validateTrade } from '../utils/validation';
 import { PageId } from '../components/layout/Sidebar';
@@ -69,11 +70,17 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
 
   // Thesis & Single Screenshot
   const [thesis, setThesis] = useState<string>(existingTrade?.journal?.thesis || '');
-  const [screenshot, setScreenshot] = useState<{ id: string; category: ScreenshotCategory; caption: string; file?: File; previewUrl?: string } | null>(
-    existingTrade?.screenshots && existingTrade.screenshots.length > 0
-      ? { id: existingTrade.screenshots[0].id, category: existingTrade.screenshots[0].category, caption: existingTrade.screenshots[0].caption, previewUrl: existingTrade.screenshots[0].previewUrl }
-      : null
-  );
+  const [screenshot, setScreenshot] = useState<TradeScreenshot | null>(existingTrade?.screenshots[0] ?? null);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
   const [violations] = useState<string[]>(existingTrade?.violations || []);
 
@@ -103,16 +110,8 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
         setChecklistItems(existingTrade.checklistSnapshot.items);
       }
       setThesis(existingTrade.journal?.thesis || '');
-      if (existingTrade.screenshots && existingTrade.screenshots.length > 0) {
-        setScreenshot({
-          id: existingTrade.screenshots[0].id,
-          category: existingTrade.screenshots[0].category,
-          caption: existingTrade.screenshots[0].caption,
-          previewUrl: existingTrade.screenshots[0].previewUrl
-        });
-      } else {
-        setScreenshot(null);
-      }
+      setScreenshot(existingTrade.screenshots[0] ?? null);
+      setFile(null);
     }
   }, [existingTrade]);
 
@@ -158,42 +157,8 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
   const adherencePercent = totalChecklistCount > 0 ? Math.round((completedChecklistCount / totalChecklistCount) * 100) : 100;
   const missingRequired = checklistItems.filter(i => i.required && !i.checked);
 
-  // Single Screenshot Upload handler
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      const file = e.target.files[0];
-      const previewUrl = URL.createObjectURL(file);
-      const uniqueId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-      setScreenshot({
-        id: uniqueId,
-        category: 'Before Entry',
-        caption: file.name,
-        file,
-        previewUrl
-      });
-    }
-  };
-
   const handleSaveTrade = async () => {
-    const savedScreenshots: TradeScreenshot[] = [];
-    if (screenshot) {
-      let storageKey = screenshot.id;
-      if (screenshot.file) {
-        const savedPath = await saveScreenshotBlob(screenshot.id, screenshot.file);
-        storageKey = savedPath;
-      }
-      savedScreenshots.push({
-        id: screenshot.id,
-        tradeId: tradeId || '',
-        category: screenshot.category,
-        caption: screenshot.caption,
-        storageKey,
-        previewUrl: screenshot.previewUrl,
-        order: 1,
-        createdAt: new Date().toISOString()
-      });
-    }
-
+    if (saving) return;
     const newTradeRecord: Trade = {
       id: tradeId,
       accountId,
@@ -266,7 +231,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       },
 
       violations,
-      screenshots: savedScreenshots.length > 0 ? savedScreenshots : (existingTrade?.screenshots || []),
+      screenshots: [...(screenshot ? [screenshot] : []), ...(existingTrade?.screenshots.slice(1) ?? [])],
       journal: {
         thesis,
         whatWentWell: existingTrade?.journal?.whatWentWell || '',
@@ -295,7 +260,30 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       return;
     }
 
-    await saveTrade(newTradeRecord);
+    setSaving(true);
+    try {
+      if (file) {
+        const storageKey = await saveScreenshotBlob(file);
+        const uploaded: TradeScreenshot = {
+          id: '', tradeId, category: 'Before Entry', caption: file.name,
+          storageKey, order: 1, createdAt: new Date().toISOString()
+        };
+        newTradeRecord.screenshots.unshift(uploaded);
+        setScreenshot(uploaded);
+        setFile(null);
+      }
+    } catch {
+      showNotification('error', 'Screenshot upload failed. Check the image and try again.');
+      setSaving(false);
+      return;
+    }
+    try {
+      await saveTrade(newTradeRecord);
+    } catch {
+      return; // The journal reports the save error. Keep the uploaded path for retry.
+    } finally {
+      setSaving(false);
+    }
     if (existingTrade) {
       onNavigate('trade-detail', tradeId);
     } else {
@@ -476,13 +464,18 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
           <div className="border-t border-slate-100 pt-4">
             <label className="block text-xs font-semibold text-slate-700 mb-2">Trade Chart Screenshot</label>
             
-            {screenshot ? (
+            {file || screenshot ? (
               <div className="relative max-w-sm bg-slate-50 p-2 rounded border border-slate-200 text-xs space-y-1">
-                <img src={screenshot.previewUrl} alt="Chart Screenshot" className="w-full h-40 object-cover rounded" />
-                <div className="text-[10px] font-bold text-slate-700 truncate">{screenshot.caption}</div>
+                {file ? (
+                  <img src={preview || undefined} alt="Chart Screenshot" className="w-full h-40 object-cover rounded" />
+                ) : screenshot && (
+                  <LazyImage storageKey={screenshot.storageKey} alt="Chart Screenshot" className="w-full h-40 object-cover rounded" />
+                )}
+                <div className="text-[10px] font-bold text-slate-700 truncate">{file?.name ?? screenshot?.caption}</div>
                 <button
                   type="button"
-                  onClick={() => setScreenshot(null)}
+                  disabled={saving}
+                  onClick={() => { setFile(null); setScreenshot(null); }}
                   className="absolute top-3 right-3 bg-slate-900/80 hover:bg-rose-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs transition-colors"
                 >
                   ×
@@ -494,7 +487,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                 </svg>
                 <span>Upload Chart Screenshot</span>
-                <input type="file" accept="image/*" className="hidden" onChange={handleFileUpload} />
+                <input type="file" accept="image/*" className="hidden" disabled={saving} onChange={e => setFile(e.target.files?.[0] ?? null)} />
               </label>
             )}
           </div>
@@ -757,6 +750,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
             </button>
             <button
               type="button"
+              disabled={saving}
               onClick={handleSaveTrade}
               className="px-5 py-2 bg-slate-900 text-white rounded text-xs font-medium hover:bg-slate-800 shadow-xs"
             >
