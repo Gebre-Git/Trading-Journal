@@ -2,7 +2,7 @@
   "name": "ayzoh-enji-trading-journal",
   "private": true,
   "version": "1.0.0",
-  "description": "Local Personal Trading Journal & Performance Web Application",
+  "description": "Cloud-based personal trading journal and performance web application",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -22,7 +22,6 @@ interface JournalContextType {
   tags: Tag[];
   settings: Settings;
   autosaveStatus: AutosaveStatus;
-  storageStatus: { usageMB: string; quotaMB: string; isPersisted: boolean } | null;
   filters: FilterState;
   isLoading: boolean;
   notification: { type: 'success' | 'error' | 'info'; message: string } | null;
@@ -391,7 +390,6 @@ const UserJournal: React.FC<{ children: ReactNode; userId: string; logout: () =>
       tags,
       settings,
       autosaveStatus,
-      storageStatus: { usageMB: 'Cloud', quotaMB: 'Unlimited', isPersisted: true },
       filters,
       isLoading,
       notification,

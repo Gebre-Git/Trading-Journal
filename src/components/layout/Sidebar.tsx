@@ -78,13 +78,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ activePage, onNavigate }) => {
         })}
       </nav>
 
-      {/* Offline Storage Status */}
+      {/* Cloud Sync Status */}
       <div className="p-4 border-t border-slate-800/80 bg-slate-950/40 text-[11px] text-slate-400">
         <div className="flex items-center justify-between mb-1">
-          <span className="font-semibold text-slate-300">Local Offline DB</span>
+          <span className="font-semibold text-slate-300">Cloud Sync</span>
           <span className="text-emerald-400 font-mono">Active</span>
         </div>
-        <div className="text-[10px] text-slate-400">100% Private · Zero Cloud</div>
+        <div className="text-[10px] text-slate-400">Synced with Supabase · Multi-device</div>
       </div>
     </aside>
   );
