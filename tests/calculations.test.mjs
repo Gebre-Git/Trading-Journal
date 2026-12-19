@@ -37,3 +37,21 @@ test('hydration never invents a gain on a recorded net breakeven', () => {
   assert.equal(calc.rehydrateTradeResult(trade).result.status, 'Breakeven');
   assert.equal(calc.rehydrateTradeResult(trade).result.netPL, 0);
 });
+
+import { journalClock, tradeSession } from '../src/utils/tradeTime.ts';
+
+test('journal date and clock cross midnight together and resolve to UTC sessions', () => {
+  const now = new Date('2026-06-01T22:15:00Z');
+  assert.deepEqual(journalClock('Africa/Addis_Ababa', now), { date: '2026-06-02', time: '01:15' });
+  assert.equal(tradeSession('2026-06-02', '01:15', 'Africa/Addis_Ababa'), 'Asian Range');
+  assert.equal(tradeSession('2026-06-01', '06:30', 'America/New_York'), 'NY AM Session');
+  assert.equal(tradeSession('2026-01-01', '06:30', 'America/New_York'), 'NY Lunch Time');
+  assert.equal(tradeSession('2026-03-08', '02:30', 'America/New_York'), 'Off-Hours');
+});
+
+test('UTC windows have unambiguous boundaries, including PostgreSQL times', () => {
+  const expected = ['Off-Hours','London Open','Off-Hours','NY AM Session','NY Lunch Time',
+    'Off-Hours','NY PM Session','Off-Hours','Asian Range'];
+  assert.deepEqual(['00:00','02:00','05:00','08:30:00','11:00','13:00','13:30','16:00','20:00']
+    .map(time => tradeSession('2026-01-01', time, 'UTC')), expected);
+});

@@ -6,28 +6,7 @@ import { adherence, formatAdherence, calculateRiskAndPositionSize, calculateMult
 import { validateTrade } from '../utils/validation';
 import { PageId } from '../components/layout/Sidebar';
 
-// Auto-detect the trading session from a HH:mm time string.
-// Uses UTC time to correctly map sessions regardless of user timezone.
-function getSessionFromTime(timeStr: string): string {
-  if (!timeStr || !timeStr.includes(':')) return 'Off-Hours';
-  const [localH, localM] = timeStr.split(':').map(Number);
-  if (isNaN(localH) || isNaN(localM)) return 'Off-Hours';
-  
-  const totalLocalMinutes = localH * 60 + localM;
-
-  // Asian Range: 20:00 - 00:00
-  if (totalLocalMinutes >= 1200 || totalLocalMinutes === 0) return 'Asian Range';
-  // London Open: 02:00 - 05:00
-  if (totalLocalMinutes >= 120 && totalLocalMinutes <= 300) return 'London Open';
-  // NY AM session: 08:30 - 11:00
-  if (totalLocalMinutes >= 510 && totalLocalMinutes <= 660) return 'NY AM Session';
-  // NY Lunch Time: 11:00 - 13:00
-  if (totalLocalMinutes > 660 && totalLocalMinutes <= 780) return 'NY Lunch Time';
-  // NY PM Session: 13:30 - 16:00
-  if (totalLocalMinutes >= 810 && totalLocalMinutes <= 960) return 'NY PM Session';
-
-  return 'Off-Hours';
-}
+import { journalClock, tradeSession } from '../utils/tradeTime';
 
 interface NewTradeProps {
   onNavigate: (page: PageId, tradeId?: string) => void;
@@ -46,9 +25,10 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
   const [symbol, setSymbol] = useState<string>(existingTrade?.symbol || 'EURUSD');
   const [direction, setDirection] = useState<'Long' | 'Short'>(existingTrade?.direction || 'Long');
   const [status, setStatus] = useState<any>(existingTrade?.status || 'Draft');
-  const [date, setDate] = useState<string>(existingTrade?.date || new Date().toISOString().split('T')[0]);
-  const [time, setTime] = useState<string>(existingTrade?.time || new Date().toTimeString().slice(0, 5));
-  const [session, setSession] = useState<any>(existingTrade?.session || getSessionFromTime(new Date().toTimeString().slice(0, 5)));
+  const [now] = useState(() => journalClock(settings.timezone));
+  const [date, setDate] = useState(existingTrade?.date || now.date);
+  const [time, setTime] = useState(existingTrade?.time ?? now.time);
+  const [session, setSession] = useState(existingTrade?.session || tradeSession(date, time, settings.timezone));
   const [timeframe, setTimeframe] = useState<string>(existingTrade?.timeframe || '15m');
   const [marketCondition, setMarketCondition] = useState<string>(existingTrade?.marketCondition || 'Trending');
   const [tags, setTags] = useState<string[]>(existingTrade?.tags || []);
@@ -94,8 +74,8 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       setDirection(existingTrade.direction);
       setStatus(existingTrade.status);
       setDate(existingTrade.date);
-      setTime(existingTrade.time || new Date().toTimeString().slice(0, 5));
-      setSession(existingTrade.session || getSessionFromTime(existingTrade.time || new Date().toTimeString().slice(0, 5)));
+      setTime(existingTrade.time);
+      setSession(existingTrade.session || tradeSession(existingTrade.date, existingTrade.time, settings.timezone));
       setTimeframe(existingTrade.timeframe || '15m');
       setMarketCondition(existingTrade.marketCondition || 'Trending');
       setTags(existingTrade.tags || []);
@@ -386,13 +366,16 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
               <input
                 type="date"
                 value={date}
-                onChange={e => setDate(e.target.value)}
+                onChange={e => {
+                  setDate(e.target.value);
+                  setSession(tradeSession(e.target.value, time, settings.timezone));
+                }}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Time</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Time ({settings.timezone})</label>
               <input
                 type="time"
                 value={time}
@@ -400,7 +383,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                   const newTime = e.target.value;
                   if (!newTime) return; // guard: ignore empty value from 12-hr AM/PM pickers
                   setTime(newTime);
-                  setSession(getSessionFromTime(newTime));
+                  setSession(tradeSession(date, newTime, settings.timezone));
                 }}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />

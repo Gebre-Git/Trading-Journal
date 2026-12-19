@@ -1,8 +1,9 @@
+import { journalClock, tradeSession } from '../utils/tradeTime';
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
 
 export const BackupRestore: React.FC = () => {
-  const { exportBackup, importBackup, showNotification, refreshData, saveAccount, saveSetup, saveTrade } = useJournal();
+  const { settings, exportBackup, importBackup, showNotification, refreshData, saveAccount, saveSetup, saveTrade } = useJournal();
   
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
@@ -14,7 +15,7 @@ export const BackupRestore: React.FC = () => {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Ayzoh_Enji_Trading_Journal_Backup_${new Date().toISOString().split('T')[0]}.json`;
+      a.download = `Ayzoh_Enji_Trading_Journal_Backup_${journalClock(settings.timezone).date}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -56,7 +57,7 @@ export const BackupRestore: React.FC = () => {
         accountType: 'PropFirm' as const,
         currency: '$',
         initialBalance: 10000,
-        currentBalance: 10285,
+        currentBalance: 10000,
         defaultRiskPercent: 1.0,
         dailyLossLimitPercent: 3.0,
         maxDrawdownPercent: 6.0,
@@ -105,9 +106,9 @@ export const BackupRestore: React.FC = () => {
         symbol: 'EURUSD',
         direction: 'Long' as const,
         status: 'Closed' as const,
-        date: new Date().toISOString().split('T')[0],
+        date: journalClock(settings.timezone).date,
         time: '08:30',
-        session: 'London Open' as const,
+        session: tradeSession(journalClock(settings.timezone).date, '08:30', settings.timezone),
         timeframe: '15m',
         marketCondition: 'Trending',
         tags: ['LondonBreakout', 'A+'],

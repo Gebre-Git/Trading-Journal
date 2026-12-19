@@ -1,3 +1,4 @@
+import { journalClock } from '../utils/tradeTime';
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
 import { TradingDay, NoTradeReason, Trade } from '../types';
@@ -10,9 +11,10 @@ interface DailyJournalProps {
 }
 
 export const DailyJournal: React.FC<DailyJournalProps> = ({ onNavigate }) => {
-  const { tradingDays, trades, saveDayLog } = useJournal();
+  const { tradingDays, trades, saveDayLog, settings } = useJournal();
   
-  const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
+  const today = () => new Date(journalClock(settings.timezone).date + 'T12:00:00');
+  const [currentMonth, setCurrentMonth] = useState<Date>(today);
   const [selectedDay, setSelectedDay] = useState<TradingDay | null>(null);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [closingTrade, setClosingTrade] = useState<Trade | null>(null);
@@ -36,27 +38,28 @@ export const DailyJournal: React.FC<DailyJournalProps> = ({ onNavigate }) => {
 
   // Compute month trades summary
   const monthStr = `${year}-${String(month + 1).padStart(2, '0')}`;
-  const monthTrades = trades.filter(t => t.date.startsWith(monthStr) && t.status === 'Closed');
+  const monthTrades = trades.filter(t => !t.isArchived && t.date.startsWith(monthStr) && t.status === 'Closed');
   const monthTradingDaysCount = new Set(monthTrades.map(t => t.date)).size;
   const monthNetPL = monthTrades.reduce((acc, t) => acc + (t.result?.netPL || 0), 0);
   const monthNetR = monthTrades.reduce((acc, t) => acc + (t.result?.rMultiple || 0), 0);
 
   const handleOpenDayModal = (dateStr: string) => {
-    const dayTrades = trades.filter(t => t.date === dateStr && t.status === 'Closed');
+    const dayTrades = trades.filter(t => !t.isArchived && t.date === dateStr && t.status === 'Closed');
     const dayPL = dayTrades.reduce((acc, t) => acc + (t.result?.netPL || 0), 0);
     const dayR = dayTrades.reduce((acc, t) => acc + (t.result?.rMultiple || 0), 0);
 
     const existingLog = tradingDays.find(d => d.date === dateStr);
-    setSelectedDay(existingLog || {
+    setSelectedDay({
       id: dateStr,
       date: dateStr,
+      noTradeReason: 'No Valid Setup',
+      notes: '',
+      createdAt: new Date().toISOString(),
+      ...existingLog,
       didTrade: dayTrades.length > 0,
       tradeCount: dayTrades.length,
       dailyPL: dayPL,
       dailyR: dayR,
-      noTradeReason: 'No Valid Setup',
-      notes: '',
-      createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     });
     setIsModalOpen(true);
@@ -117,7 +120,7 @@ export const DailyJournal: React.FC<DailyJournalProps> = ({ onNavigate }) => {
                 ← Prev
               </button>
               <button
-                onClick={() => setCurrentMonth(new Date())}
+                onClick={() => setCurrentMonth(today())}
                 className="px-2.5 py-1.5 border border-slate-300 rounded text-slate-600 hover:bg-slate-50 text-xs font-medium"
               >
                 Today
@@ -195,8 +198,8 @@ export const DailyJournal: React.FC<DailyJournalProps> = ({ onNavigate }) => {
             const dayNum = idx + 1;
             const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
             
-            const dayTrades = trades.filter(t => t.date === dateStr && t.status === 'Closed');
-            const draftTrades = trades.filter(t => t.date === dateStr && t.status !== 'Closed');
+            const dayTrades = trades.filter(t => !t.isArchived && t.date === dateStr && t.status === 'Closed');
+            const draftTrades = trades.filter(t => !t.isArchived && t.date === dateStr && t.status !== 'Closed');
             const dayPL = dayTrades.reduce((acc, t) => acc + (t.result?.netPL || 0), 0);
             const dayR = dayTrades.reduce((acc, t) => acc + (t.result?.rMultiple || 0), 0);
             const logEntry = tradingDays.find(d => d.date === dateStr);
@@ -265,7 +268,7 @@ export const DailyJournal: React.FC<DailyJournalProps> = ({ onNavigate }) => {
           <form onSubmit={handleSaveDayLog} className="space-y-4">
             {/* Day Trades Summary */}
             {(() => {
-              const dayAllTrades = trades.filter(t => t.date === selectedDay.date);
+              const dayAllTrades = trades.filter(t => !t.isArchived && t.date === selectedDay.date);
               return dayAllTrades.length > 0 ? (
                 <div className="space-y-2">
                   <div className="text-xs font-semibold text-slate-700">Trades this day</div>
