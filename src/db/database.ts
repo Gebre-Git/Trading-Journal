@@ -426,7 +426,7 @@ class SupabaseDatabaseService {
       planned_risk_amount: trade.planned?.riskAmount,
       planned_rr: trade.planned?.plannedRR,
       planned_position_size: trade.planned?.positionSize,
-      planned_lot_size: trade.planned?.lotSize,
+      planned_lot_size: trade.planned?.lotSize ?? null,
       planned_point_value: trade.planned?.pointValue,
       planned_contract_size: trade.planned?.contractSize,
       planned_leverage: trade.planned?.leverage,
@@ -434,7 +434,7 @@ class SupabaseDatabaseService {
       actual_entry: trade.actual?.entry,
       actual_exit: trade.actual?.exit,
       actual_position_size: trade.actual?.positionSize,
-      actual_lot_size: trade.actual?.lotSize,
+      actual_lot_size: trade.actual?.lotSize ?? null,
       actual_fees: trade.actual?.fees || 0,
       actual_commission: trade.actual?.commission || 0,
       actual_swap: trade.actual?.swap || 0,
@@ -445,7 +445,7 @@ class SupabaseDatabaseService {
       result_net_pl: trade.result?.netPL || 0,
       result_gross_pl: trade.result?.grossPL || 0,
       result_r_multiple: trade.result?.rMultiple || 0,
-      result_holding_time_minutes: trade.result?.holdingTimeMinutes,
+      result_holding_time_minutes: trade.result?.holdingTimeMinutes ?? null,
 
       checklist_snapshot: trade.checklistSnapshot || {},
 

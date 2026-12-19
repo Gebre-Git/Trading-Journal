@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Trade, TradeOutcome } from '../../types';
 import { useJournal } from '../../context/JournalContext';
 import { Modal } from './Modal';
-import { computePriceBasedRR } from '../../utils/calculations';
+import { positionLots, recordFill, remainingPercent } from '../../utils/calculations';
 
 interface CloseTradeModalProps {
   trade: Trade;
@@ -16,7 +16,12 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ trade, isOpen,
 
   const [outcome, setOutcome] = useState<TradeOutcome>('Win');
   const [actualExit, setActualExit] = useState<number>(trade.planned?.takeProfit || trade.planned?.entry || 0);
-  const [pointValue, setPointValue] = useState<number>(trade.planned?.pointValue || 1);
+  const remaining = remainingPercent(trade);
+  const [percent, setPercent] = useState(remaining);
+  const [costs, setCosts] = useState({ commission: 0, fees: 0, swap: 0, slippage: 0 });
+  const entry = trade.actual.entry || trade.planned.entry;
+  const lotSize = positionLots(trade);
+  const riskAmount = trade.planned.riskAmount;
   const [whatWentWell, setWhatWentWell] = useState<string>(trade.journal?.whatWentWell || '');
   const [whatWentWrong, setWhatWentWrong] = useState<string>(trade.journal?.whatWentWrong || '');
   const [lessonsLearned] = useState<string>(trade.journal?.lessonsLearned || '');
@@ -24,98 +29,41 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ trade, isOpen,
 
   const handleOutcomeChange = (o: TradeOutcome) => {
     setOutcome(o);
-    if (o === 'Win' && trade.planned?.takeProfit) {
+    setPercent(o === 'Partial Win' || o === 'Partial Loss' ? remaining / 2 : remaining);
+    if ((o === 'Win' || o === 'Partial Win') && trade.planned?.takeProfit) {
       setActualExit(trade.planned.takeProfit);
-    } else if (o === 'Loss' && trade.planned?.stopLoss) {
+    } else if ((o === 'Loss' || o === 'Partial Loss') && trade.planned?.stopLoss) {
       setActualExit(trade.planned.stopLoss);
     } else if (o === 'Breakeven' && trade.planned?.entry) {
-      setActualExit(trade.planned.entry);
+      setActualExit(entry);
     }
   };
 
+  const settle = () => recordFill(trade, {
+    ...costs, price: actualExit, percent, reason: outcome
+  }, new Date().toISOString());
+  let preview: Trade | undefined;
+  let problem = '';
+  try {
+    preview = settle();
+  } catch (error) {
+    problem = error instanceof Error ? error.message : 'Invalid exit';
+  }
+  const netPLPreview = preview?.result.netPL ?? 0;
+  const rrPreview = preview?.result.rMultiple ?? 0;
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!preview || isSubmitting) return;
     setIsSubmitting(true);
     try {
-      const entry = trade.planned?.entry || 0;
-      const sl = trade.planned?.stopLoss || 0;
-      const contractSize = trade.planned?.contractSize || 1;
-      const riskAmount = trade.planned?.riskAmount || 0;
-
-      let priceDiff = 0;
-      if (trade.direction === 'Long') {
-        priceDiff = actualExit - entry;
-      } else {
-        priceDiff = entry - actualExit;
-      }
-
-      // Prefer user-entered lot size over auto-calculated position size
-      // This is critical for instruments like XAUUSD where point value differs
-      const lotSize = trade.planned?.lotSize;
-      const effectiveSize = lotSize !== undefined && lotSize > 0 ? lotSize : (trade.planned?.positionSize || trade.actual?.positionSize || 1);
-      
-      const grossPL = priceDiff * effectiveSize * pointValue * contractSize;
-      
-      const fees = trade.actual?.fees || 0;
-      const commission = trade.actual?.commission || 0;
-      const swap = trade.actual?.swap || 0;
-      const netPL = grossPL - fees - commission - swap;
-
-      // ── R-Multiple: always price-distance / initial-risk ──────────────────
-      // Formula: RR = abs(exit − entry) / abs(entry − SL)
-      // LONG:  risk = entry − SL,  reward = exit − entry
-      // SHORT: risk = SL − entry,  reward = entry − exit
-      let rMultiple = computePriceBasedRR(entry, sl, actualExit, trade.direction);
-
-      // Only fall back to dollar-based if price levels are genuinely missing
-      if (rMultiple === 0 && riskAmount > 0 && netPL !== 0) {
-        rMultiple = netPL / riskAmount;
-      }
-
-      // Save pointValue back to planned so it persists
-      const updatedPlanned = { ...trade.planned, pointValue };
-
-      const closedTrade: Trade = {
-        ...trade,
-        planned: updatedPlanned,
-        status: 'Closed',
-        actual: {
-          ...trade.actual,
-          entry: trade.actual?.entry || entry,
-          exit: actualExit,
-          positionSize: trade.actual?.positionSize || 0,
-          fees,
-          commission,
-          swap,
-          slippage: trade.actual?.slippage || 0,
-          exitReason: outcome
-        },
-        result: {
-          status: outcome,
-          netPL: Number(netPL.toFixed(2)),
-          grossPL: Number(grossPL.toFixed(2)),
-          rMultiple: Number(rMultiple.toFixed(2))
-        },
-        journal: {
-          ...trade.journal,
-          whatWentWell,
-          whatWentWrong,
-          lessonsLearned
-        },
-        timeline: [
-          ...(trade.timeline || []),
-          {
-            id: '',
-            timestamp: new Date().toISOString(),
-            type: 'Closed' as const,
-            description: `Trade closed — ${outcome}`
-          }
-        ],
-        updatedAt: new Date().toISOString()
-      };
-
-      await saveTrade(closedTrade);
-      showNotification('success', `Trade closed as ${outcome}`);
+      const settled = settle();
+      await saveTrade({
+        ...settled, journal: { ...trade.journal, whatWentWell, whatWentWrong, lessonsLearned }
+      });
+      showNotification('success', settled.status === 'Open'
+        ? `Partial exit saved. ${remainingPercent(settled)}% remains open.`
+        : `Trade closed as ${settled.result.status}`);
       onClose();
       onClosed?.();
     } catch (err: any) {
@@ -134,21 +82,6 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ trade, isOpen,
     'Custom':       { label: 'Custom',           color: 'bg-slate-50 border-slate-300 text-slate-600',      ring: 'ring-slate-400' }
   };
 
-  const riskAmount = trade.planned?.riskAmount;
-
-  // Live P&L preview
-  const lotSize = trade.planned?.lotSize;
-  const effectiveSizePreview = lotSize !== undefined && lotSize > 0 ? lotSize : (trade.planned?.positionSize || trade.actual?.positionSize || 1);
-  const entry = trade.planned?.entry || 0;
-  const sl = trade.planned?.stopLoss || 0;
-  const contractSizePreview = trade.planned?.contractSize || 1;
-  const priceDiffPreview = trade.direction === 'Long' ? actualExit - entry : entry - actualExit;
-  const grossPLPreview = priceDiffPreview * effectiveSizePreview * pointValue * contractSizePreview;
-  const netPLPreview = grossPLPreview - (trade.actual?.fees || 0) - (trade.actual?.commission || 0) - (trade.actual?.swap || 0);
-
-  // Live RR preview — always price-distance based
-  const rrPreview = computePriceBasedRR(entry, sl, actualExit, trade.direction);
-
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={`Close Trade — ${trade.symbol} (${trade.direction})`}>
       <form onSubmit={handleSave} className="space-y-5">
@@ -157,7 +90,7 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ trade, isOpen,
         <div className="grid grid-cols-4 gap-3 bg-slate-50 p-3 rounded border border-slate-200 text-xs font-mono">
           <div>
             <div className="text-slate-400 text-[10px] uppercase">Entry</div>
-            <div className="font-bold text-slate-900">{trade.planned?.entry || '—'}</div>
+            <div className="font-bold text-slate-900">{entry}</div>
           </div>
           <div>
             <div className="text-slate-400 text-[10px] uppercase">SL</div>
@@ -165,7 +98,7 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ trade, isOpen,
           </div>
           <div>
             <div className="text-slate-400 text-[10px] uppercase">Lot Size</div>
-            <div className="font-bold text-slate-900">{lotSize ?? (trade.planned?.positionSize?.toFixed(2) ?? '—')}</div>
+            <div className="font-bold text-slate-900">{Number(lotSize.toPrecision(7))}</div>
           </div>
           <div>
             <div className="text-slate-400 text-[10px] uppercase">Risk $</div>
@@ -175,7 +108,7 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ trade, isOpen,
 
         {/* Outcome Selector */}
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-2">Trade Outcome *</label>
+          <label className="block text-xs font-semibold text-slate-700 mb-2">Exit preset</label>
           <div className="grid grid-cols-3 gap-2">
             {(['Win', 'Partial Win', 'Breakeven', 'Partial Loss', 'Loss'] as TradeOutcome[]).map(o => {
               const cfg = outcomeConfig[o];
@@ -211,21 +144,22 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ trade, isOpen,
               className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none"
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Point Value
-              <span className="ml-1 text-slate-400 font-normal">(e.g. 100 for Gold)</span>
+          <label className="text-xs font-semibold text-slate-700">Close % ({remaining}% left)
+            <input type="number" step="any" min="0" max={remaining} required value={percent}
+              onChange={e => setPercent(Number(e.target.value))}
+              className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono" />
+          </label>
+          {(['commission', 'fees', 'swap', 'slippage'] as const).map(key => (
+            <label key={key} className="text-xs font-semibold capitalize text-slate-700">
+              {key}{key === 'swap' && ' (+ credit / − debit)'}
+              <input type="number" step="any" min={key === 'swap' ? undefined : 0}
+                defaultValue={costs[key]} onChange={e => setCosts({ ...costs, [key]: Number(e.target.value) })}
+                className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono" />
             </label>
-            <input
-              type="number"
-              step="any"
-              min="0.001"
-              value={pointValue}
-              onChange={e => setPointValue(parseFloat(e.target.value) || 1)}
-              className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none"
-            />
-          </div>
+          ))}
         </div>
+        <p className="text-xs text-slate-500">Enter cash costs for this fill only. Leave slippage at zero if included in the fill price.</p>
+        {problem && <p role="alert" className="text-xs text-rose-700">{problem}</p>}
 
         {/* Live P&L + RR Preview */}
         <div className={`flex items-center justify-between p-3 rounded border text-xs font-mono ${
@@ -233,7 +167,7 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ trade, isOpen,
           netPLPreview < 0 ? 'bg-rose-50 border-rose-200' : 'bg-slate-50 border-slate-200'
         }`}>
           <div>
-            <div className="text-slate-500 text-[10px] uppercase tracking-wider mb-0.5">Calculated Net P&L</div>
+            <div className="text-slate-500 text-[10px] uppercase tracking-wider mb-0.5">Total realized net P&L</div>
             <div className={`text-base font-bold ${netPLPreview > 0 ? 'text-emerald-700' : netPLPreview < 0 ? 'text-rose-700' : 'text-slate-600'}`}>
               {netPLPreview >= 0 ? '+' : ''}${Number(netPLPreview.toFixed(2))}
             </div>
@@ -281,14 +215,14 @@ export const CloseTradeModal: React.FC<CloseTradeModalProps> = ({ trade, isOpen,
           </button>
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !preview}
             className={`px-5 py-1.5 rounded text-xs font-bold text-white transition-colors disabled:opacity-50 ${
               outcome === 'Win' || outcome === 'Partial Win' ? 'bg-emerald-700 hover:bg-emerald-800' :
               outcome === 'Loss' || outcome === 'Partial Loss' ? 'bg-rose-700 hover:bg-rose-800' :
               'bg-slate-700 hover:bg-slate-800'
             }`}
           >
-            {isSubmitting ? 'Closing...' : `Close as ${outcome}`}
+            {isSubmitting ? 'Saving...' : preview?.status === 'Open' ? 'Save partial exit' : `Close as ${preview?.result.status ?? '—'}`}
           </button>
         </div>
       </form>

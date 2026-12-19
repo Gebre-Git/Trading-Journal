@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { CloseTradeModal } from '../components/common/CloseTradeModal';
 import { LazyImage } from '../components/common/LazyImage';
 import { useJournal } from '../context/JournalContext';
 import { Trade, TradeExit, TradeChecklistSnapshotItem, TradeScreenshot } from '../types';
-import { adherence, formatAdherence, calculateRiskAndPositionSize, calculateMultiExitResults } from '../utils/calculations';
+import { filledExits, resetExecution, adherence, formatAdherence, calculateRiskAndPositionSize, calculateMultiExitResults } from '../utils/calculations';
 import { validateTrade } from '../utils/validation';
 import { PageId } from '../components/layout/Sidebar';
 
@@ -21,10 +22,14 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
   // Form State
   const [tradeId, setTradeId] = useState<string>(existingTrade?.id || '');
   const [accountId, setAccountId] = useState<string>(existingTrade?.accountId || accounts[0]?.id || '');
-  const [setupId, setSetupId] = useState<string>(existingTrade?.setupId || setups[0]?.id || '');
+  const [setupId, setSetupId] = useState<string>(existingTrade?.setupId ?? setups[0]?.id ?? '');
   const [symbol, setSymbol] = useState<string>(existingTrade?.symbol || 'EURUSD');
   const [direction, setDirection] = useState<'Long' | 'Short'>(existingTrade?.direction || 'Long');
-  const [status, setStatus] = useState<any>(existingTrade?.status || 'Draft');
+  const [status, setStatus] = useState<Trade['status']>(existingTrade?.status || 'Draft');
+  const [closing, setClosing] = useState<Trade | null>(null);
+  const wasClosed = existingTrade?.status === 'Closed';
+  const hasPartial = existingTrade?.status === 'Open' && filledExits(existingTrade).length > 0;
+  const keepFills = (wasClosed && status === 'Closed') || (hasPartial && (status === 'Open' || status === 'Closed'));
   const [now] = useState(() => journalClock(settings.timezone));
   const [date, setDate] = useState(existingTrade?.date || now.date);
   const [time, setTime] = useState(existingTrade?.time ?? now.time);
@@ -43,9 +48,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
   const lotSize = lotSizeStr === '' ? undefined : Number(lotSizeStr);
 
   // Partial Exits
-  const [exits, setExits] = useState<TradeExit[]>(existingTrade?.exits || [
-    { id: '', levelName: 'TP1', exitPrice: 1.0910, sizePercent: 100, realizedPL: 0, realizedR: 0, exitReason: 'Target Reached', timestamp: new Date().toISOString() }
-  ]);
+  const [exits, setExits] = useState<TradeExit[]>([]);
 
   // Checklist Snapshot State
   const [checklistItems, setChecklistItems] = useState<TradeChecklistSnapshotItem[]>([]);
@@ -71,7 +74,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
     if (existingTrade) {
       setTradeId(existingTrade.id);
       setAccountId(existingTrade.accountId);
-      setSetupId(existingTrade.setupId || setups[0]?.id || '');
+      setSetupId(existingTrade.setupId);
       setSymbol(existingTrade.symbol);
       setDirection(existingTrade.direction);
       setStatus(existingTrade.status);
@@ -85,9 +88,9 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       setStopLossPrice(existingTrade.planned?.stopLoss || 1.0830);
       setTakeProfitPrice(existingTrade.planned?.takeProfit || 1.0910);
       setLotSizeStr(existingTrade.planned?.lotSize?.toString() || '');
-      setExits(existingTrade.exits && existingTrade.exits.length > 0 ? existingTrade.exits : [
-        { id: '', levelName: 'TP1', exitPrice: existingTrade.planned?.takeProfit || 1.0910, sizePercent: 100, realizedPL: 0, realizedR: 0, exitReason: 'Target Reached', timestamp: new Date().toISOString() }
-      ]);
+      setExits(existingTrade.status === 'Closed' || filledExits(existingTrade).length ? [] : existingTrade.exits);
+      setPointValue(existingTrade.planned.pointValue ?? 1);
+      setContractSize(existingTrade.planned.contractSize ?? 1);
       if (existingTrade.checklistSnapshot?.items) {
         setChecklistItems(existingTrade.checklistSnapshot.items);
       }
@@ -145,7 +148,11 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
 
   const handleSaveTrade = async () => {
     if (saving) return;
-    if (!riskCalc.isValid || !exitCalc.isValid) {
+    if (!selectedAccount || !date || !symbol.trim()) {
+      showNotification('error', 'Select an account, date and symbol.');
+      return;
+    }
+    if (!keepFills && (!riskCalc.isValid || !exitCalc.isValid)) {
       showNotification('error', riskCalc.message ?? 'Check exit prices and percentages. Total cannot exceed 100%.');
       return;
     }
@@ -155,7 +162,8 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       setupId,
       symbol: symbol.toUpperCase().trim(),
       direction,
-      status: existingTrade?.status || status || 'Draft',
+      status: status === 'Closed' && !wasClosed ? 'Open' : status,
+      isArchived: existingTrade?.isArchived,
       date,
       time,
       session,
@@ -163,7 +171,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       marketCondition,
       tags,
 
-      planned: {
+      planned: keepFills && existingTrade ? existingTrade.planned : {
         entry: entryPrice,
         stopLoss: stopLossPrice,
         takeProfit: takeProfitPrice,
@@ -187,7 +195,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
         exitReason: ''
       },
 
-      exits,
+      exits: keepFills && existingTrade ? existingTrade.exits : exits,
 
       result: existingTrade?.result || {
         status: 'Custom',
@@ -233,12 +241,19 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       },
 
       timeline: existingTrade?.timeline || [
-        { id: '', timestamp: new Date().toISOString(), type: 'Created', description: 'Trade logged as Draft' }
+        { id: '', timestamp: new Date().toISOString(), type: 'Created', description: `Trade logged as ${status === 'Closed' ? 'Open' : status}` }
       ],
 
       createdAt: existingTrade?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
+
+    if (existingTrade && existingTrade.status !== newTradeRecord.status) {
+      newTradeRecord.timeline = [...existingTrade.timeline, {
+        id: '', timestamp: newTradeRecord.updatedAt, type: 'Modified',
+        description: `${existingTrade.status} → ${newTradeRecord.status}`
+      }];
+    }
 
     const validation = validateTrade(newTradeRecord, true);
     if (!validation.isValid) {
@@ -263,8 +278,28 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       setSaving(false);
       return;
     }
+    // A target is never a fill. Closing from the wizard uses the same confirmation
+    // as the dashboard. Reopening clears both actual totals and old execution rows.
+    const next = keepFills ? newTradeRecord : { ...resetExecution(newTradeRecord), exits };
+    if (existingTrade?.status === 'Open' && !hasPartial && next.status === 'Open') {
+      // Preserve actual execution overrides and already-paid costs on an open trade.
+      const { actual, planned } = existingTrade;
+      next.actual = {
+        ...next.actual, fees: actual.fees, commission: actual.commission,
+        swap: actual.swap, slippage: actual.slippage,
+        entry: actual.entry && actual.entry !== planned.entry ? actual.entry : next.actual.entry,
+        lotSize: actual.lotSize !== planned.lotSize ? actual.lotSize : next.actual.lotSize,
+        positionSize: actual.positionSize && actual.positionSize !== planned.positionSize
+          ? actual.positionSize : next.actual.positionSize
+      };
+    }
+    if (status === 'Closed' && !wasClosed) {
+      setClosing(next);
+      setSaving(false);
+      return;
+    }
     try {
-      await saveTrade(newTradeRecord);
+      await saveTrade(next);
     } catch {
       return; // The journal reports the save error. Keep the uploaded path for retry.
     } finally {
@@ -279,6 +314,11 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
+      {closing && <CloseTradeModal trade={closing} isOpen onClose={() => setClosing(null)}
+        onClosed={() => onNavigate('trades')} />}
+      {(wasClosed || hasPartial) && !keepFills && (
+        <p role="alert" className="text-xs text-amber-800">Saving this status clears all recorded exits, costs and results.</p>
+      )}
       {/* Wizard Steps Header */}
       <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs flex items-center justify-between overflow-x-auto">
         {[
@@ -310,7 +350,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
               <label className="block text-xs font-semibold text-slate-700 mb-1">Trading Account *</label>
               <select
                 value={accountId}
-                onChange={e => setAccountId(e.target.value)}
+                disabled={keepFills} onChange={e => setAccountId(e.target.value)}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none"
               >
                 {accounts.map(a => (
@@ -338,7 +378,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                 type="text"
                 required
                 value={symbol}
-                onChange={e => setSymbol(e.target.value)}
+                disabled={keepFills} onChange={e => setSymbol(e.target.value)}
                 placeholder="e.g. EURUSD, NQ1!, BTCUSD"
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono uppercase focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
@@ -350,7 +390,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
               <label className="block text-xs font-semibold text-slate-700 mb-1">Direction</label>
               <select
                 value={direction}
-                onChange={e => setDirection(e.target.value as any)}
+                disabled={keepFills} onChange={e => setDirection(e.target.value as any)}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none"
               >
                 <option value="Long">Long (Buy)</option>
@@ -362,7 +402,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
               <label className="block text-xs font-semibold text-slate-700 mb-1">Trade Status</label>
               <select
                 value={status}
-                onChange={e => setStatus(e.target.value as any)}
+                onChange={e => setStatus(e.target.value as Trade['status'])}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none"
               >
                 <option value="Draft">Draft</option>
@@ -557,7 +597,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                 inputMode="decimal"
                 required
                 value={entryPrice}
-                onChange={e => setEntryPrice(parseFloat(e.target.value) || 0)}
+                disabled={keepFills} onChange={e => setEntryPrice(parseFloat(e.target.value) || 0)}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
             </div>
@@ -570,7 +610,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                 inputMode="decimal"
                 required
                 value={stopLossPrice}
-                onChange={e => setStopLossPrice(parseFloat(e.target.value) || 0)}
+                disabled={keepFills} onChange={e => setStopLossPrice(parseFloat(e.target.value) || 0)}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
             </div>
@@ -583,7 +623,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                 inputMode="decimal"
                 required
                 value={takeProfitPrice}
-                onChange={e => setTakeProfitPrice(parseFloat(e.target.value) || 0)}
+                disabled={keepFills} onChange={e => setTakeProfitPrice(parseFloat(e.target.value) || 0)}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
             </div>
@@ -595,21 +635,22 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                 step="any"
                 inputMode="decimal"
                 value={lotSizeStr}
-                onChange={e => setLotSizeStr(e.target.value)}
+                disabled={keepFills} onChange={e => setLotSizeStr(e.target.value)}
                 placeholder={`Auto: ${Number(riskCalc.positionSize.toPrecision(7))}`}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
             </div>
             <label className="text-xs font-semibold text-slate-700">Units per lot
-              <input type="number" step="any" value={contractSize} onChange={e => setContractSize(Number(e.target.value))}
+              <input type="number" step="any" value={contractSize} disabled={keepFills} onChange={e => setContractSize(Number(e.target.value))}
                 className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono" />
             </label>
             <label className="text-xs font-semibold text-slate-700">Point value (per unit, 1.0 move)
-              <input type="number" step="any" value={pointValue} onChange={e => setPointValue(Number(e.target.value))}
+              <input type="number" step="any" value={pointValue} disabled={keepFills} onChange={e => setPointValue(Number(e.target.value))}
                 className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono" />
             </label>
           </div>
 
+          {keepFills && <p className="text-xs text-slate-500">Sizing is locked after execution. Returning to Draft clears all fills and costs.</p>}
           {/* Computed Risk Output Box */}
           <div className="bg-slate-900 text-white p-4 rounded-lg space-y-3 font-mono">
             <div className="text-xs text-slate-400 font-sans uppercase font-bold tracking-wider">Calculated Position Sizing & Risk Parameters</div>
@@ -636,12 +677,17 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       )}
 
       {/* STEP 4: MULTI-EXIT TARGETS */}
-      {activeStep === 4 && (
+      {activeStep === 4 && keepFills && existingTrade && (
+        <div className="bg-white p-6 rounded-lg border border-slate-200 text-xs">
+          Recorded exit: {existingTrade.actual.exit} · Net P&amp;L: {existingTrade.result.netPL}
+        </div>
+      )}
+      {activeStep === 4 && !keepFills && (
         <div className="bg-white p-6 rounded-lg border border-slate-200 shadow-xs space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Multiple Take-Profits & Partial Exits</h3>
-              <p className="text-xs text-slate-500">Configure partial exit levels and compute weighted exit prices.</p>
+              <p className="text-xs text-slate-500">Plan targets as percentages of the original position. Record actual fills when closing.</p>
             </div>
             <button
               type="button"
@@ -760,7 +806,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
               onClick={handleSaveTrade}
               className="px-5 py-2 bg-slate-900 text-white rounded text-xs font-medium hover:bg-slate-800 shadow-xs"
             >
-              {existingTrade ? 'Update Trade →' : 'Save as Draft →'}
+              {status === 'Closed' && !wasClosed ? 'Review exit →' : existingTrade ? 'Update Trade →' : `Save as ${status} →`}
             </button>
           </div>
         </div>
