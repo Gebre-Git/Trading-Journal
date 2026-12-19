@@ -72,7 +72,7 @@ Google sign-in uses Supabase Auth with PKCE. The journal loads the authenticated
    - Explicit **Lot Size support** for Forex, Indices, and commodities like Gold (`XAUUSD`).
 4. **Step 4: Partial Exits & Scale-Out Planning**:
    - Define multi-stage take-profit tiers (TP1, TP2, Runner).
-   - Real-time weighted average exit price and weighted realized R computation.
+   - Preview the weighted target price and each target’s contribution to planned R.
 5. **Step 5: Review, Chart Screenshots & Storage**:
    - Trade thesis and execution reasoning notes.
    - Direct screenshot upload to Supabase Storage bucket (`trade-screenshots`) with owner-scoped paths and five-minute signed preview URLs.
@@ -82,10 +82,9 @@ Google sign-in uses Supabase Auth with PKCE. The journal loads the authenticated
 
 ### ⚡ 5. Rapid Trade Closure Workflow (`CloseTradeModal.tsx`)
 - **1-Click Rapid Closure**: Available across the Dashboard, Trade Log, and Calendar views.
-- **Outcome Selection**: Classify trades as Win, Loss, Breakeven, Partial Win, or Partial Loss.
-- **Direction-Aware Pure Price R-Multiple Formula**:
-  $$\text{Planned/Realized R} = \frac{|\text{Exit Price} - \text{Entry Price}|}{|\text{Entry Price} - \text{Stop Loss Price}|}$$
-- **Deduction Auditing**: Supports explicit fee, commission, swap, and slippage deductions from gross profit.
+- **Exit presets** prefill prices and percentages. Confirm each actual fill. Its net result determines the outcome.
+- **Realized R** divides cumulative net P&L by the original planned cash risk.
+- **Costs** include commission, fees, signed swap and extra cash slippage for each fill.
 - **Post-Trade Reflection**: Qualitative logging for *What went well*, *What went wrong*, and *Lessons learned*.
 
 ---
@@ -93,8 +92,8 @@ Google sign-in uses Supabase Auth with PKCE. The journal loads the authenticated
 ### 📊 6. Interactive Performance Dashboard (`Dashboard.tsx`)
 - **Real-Time KPI Strip**:
   - **Net P&L**: Total dollar profit/loss with signal color formatting.
-  - **Win Rate**: Mathematical win percentage over closed trades.
-  - **Average Risk-to-Reward Ratio**: Realized R:R display.
+  - **Win Rate**: Winners divided by winners plus losers. Breakevens are neutral.
+  - **Average R** includes every closed trade, including losses and breakevens.
   - **Checklist Adherence %**: Average system discipline score.
   - **Prop Firm Consistency Tile**: Evaluates largest winning trade against the consistency limit. Displays a definitive `✓ Pass` or `✗ Fail` badge.
 - **Draft Trade Notification Banner**: Highlights open or draft trades requiring closure or post-trade reviews.
@@ -371,7 +370,7 @@ EXECUTE FUNCTION update_account_current_balance();
 
 ## 5. Mathematical & Risk Calculations (`calculations.ts`)
 
-The calculations engine in [`src/utils/calculations.ts`](file:///home/phantom/Project/Trading-Journal/src/utils/calculations.ts) operates as a pure, deterministic utility layer.
+The calculations engine in [`src/utils/calculations.ts`](src/utils/calculations.ts) operates as a pure, deterministic utility layer.
 
 ### 1. Direction-Aware Risk-to-Reward (R:R)
 The application computes R:R strictly using price distance, which is independent of position sizing, account currency, or lot multiplier:
@@ -382,24 +381,31 @@ $$\text{Reward Distance} = \begin{cases} \text{TakeProfit} - \text{Entry}, & \te
 
 $$\text{Planned R:R} = \frac{\text{Reward Distance}}{\text{Risk Distance}}$$
 
-### 2. Position & Lot Sizing
-Risk dollar allocation is calculated directly from account equity:
+### 2. Position and lot sizing
 
-$$\text{Risk Amount (\$) } = \frac{\text{Account Balance} \times \text{Risk \%}}{100}$$
+All sizes are lots. Contract size means units per lot. Point value means account currency per unit for a **1.0 price change**. Both default to one. If the broker quotes a multiplier per lot, enter it once with contract size one. A pip or tick value needs conversion to a full price unit first.
 
-$$\text{Position Size} = \frac{\text{Risk Amount}}{\text{Stop Distance} \times \text{Point Value} \times \text{Contract Size}}$$
+- Automatic lots = balance × default risk percent ÷ 100 ÷ (stop distance × contract size × point value).
+- Manual lots override automatic sizing. The saved risk is the loss at the stop for that quantity, before costs. The form uses the original risk budget when editing the same account.
+- Example with 0.5 lots, 100 units per lot and a point value of 1. A two-unit stop risks 100. A six-unit gain on half the position earns 150 before costs.
 
-### 3. Multi-Exit Weighted Realized R
-For partial exits, realized R is calculated as a size-weighted sum across exit tiers:
+### 3. Actual exits and costs
 
-$$\text{Weighted Realized R} = \frac{\sum \left( R_i \times \text{SizePercent}_i \right)}{\sum \text{SizePercent}_i}$$
+A planned exit is a target. The first execution replaces targets with actual fills. Each percentage is a share of the original size. The weighted exit price divides by the filled percentage. Realized R divides cumulative net P&L by **full initial cash risk**, even for a partial close.
 
-### 4. Mathematical Expectancy
-Expectancy represents the average expected dollar (or R) return for every dollar (or R) risked:
+Gross P&L sums signed price movement from actual entry × filled lots × contract size × point value. For a short, use entry minus exit. Net P&L subtracts commissions, fees and additional cash slippage, then adds signed swap (credit positive, debit negative). Enter each cost once per fill. Leave slippage at zero when reflected in the fill. Cash totals use two decimal places. Remaining risk is the unfilled share of planned risk.
 
-$$\text{Expectancy (\$) } = \left( \frac{\text{Win Rate}}{100} \times \text{Avg Win \$} \right) - \left( \frac{\text{Loss Rate}}{100} \times \text{Avg Loss \$} \right)$$
+A partial close stays Open. The balance trigger and performance reports count only Closed, non-archived trades. Reopening a closed trade clears settlement and costs. Saving a partial position as Draft or Planned also clears its executions. Historical zero results are preserved because earlier targets cannot reliably identify actual fills.
 
-$$\text{Expectancy (R)} = \left( \frac{\text{Win Rate}}{100} \times \text{Avg Win R} \right) - \left( \frac{\text{Loss Rate}}{100} \times \text{Avg Loss R} \right)$$
+### 4. Portfolio and calendar conventions
+
+- Cash expectancy and average R are arithmetic means across all closed, non-archived trades. Win rate excludes breakevens and uses the sign of net P&L. Profit factor divides positive net totals by absolute negative totals, with infinity for wins without losses and zero for no wins.
+- Checklist adherence counts checked items. Empty checklists and unrated quality scores are excluded from their respective means. Previously saved ratings remain unchanged.
+- The journal stores date and time in the configured timezone (UTC fallback). Calendar grouping and equity ordering use the trade date and time. Automatic session windows use UTC, start inclusive and end exclusive. Asian Range runs 20:00–00:00, London Open 02:00–05:00, NY AM 08:30–11:00, Lunch 11:00–13:00 and NY PM 13:30–16:00. Other times and missing DST hours use Off-Hours. Repeated hours use the earlier instant. Manual session choices remain until the date or time changes.
+
+**Limits.** These formulas assume linear contracts and a constant account-currency multiplier. The journal does not infer broker specifications, tick or lot increments, variable FX conversions, inverse payouts, option valuation or margin. Combined totals assume a common currency. Fixed UTC windows do not track exchange holidays or seasonal opening changes. Existing records lack a per-trade timezone and cannot be automatically reinterpreted.
+
+Run `npm test` with Node 22.6+ for arithmetic and time regressions. Run `npm run test:auth` for the isolated Chromium trade and session workflows.
 
 ### 5. Prop Firm Profit Consistency Rule
 Proprietary trading firms often enforce consistency rules stipulating that no single trading day or single trade may account for more than a set percentage (e.g., $C\% = 50\%$) of total profits:

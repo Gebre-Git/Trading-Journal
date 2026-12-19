@@ -1,4 +1,4 @@
-import { Trade, TradeExit } from '../types';
+import type { Trade, TradeExit, TradeOutcome, TradeChecklistSnapshot } from '../types';
 
 export interface PositionCalculationParams {
   entry: number;
@@ -9,6 +9,7 @@ export interface PositionCalculationParams {
   direction: 'Long' | 'Short';
   pointValue?: number;
   contractSize?: number;
+  lotSize?: number;
 }
 
 export interface PositionCalculationResult {
@@ -38,7 +39,7 @@ export function computePriceBasedRR(
   exitOrTP: number,
   direction: 'Long' | 'Short'
 ): number {
-  if (!entry || !stopLoss || !exitOrTP || entry <= 0 || stopLoss <= 0 || exitOrTP <= 0) return 0;
+  if (![entry, stopLoss, exitOrTP].every(positive)) return 0;
 
   const riskDistance    = direction === 'Long' ? entry - stopLoss    : stopLoss - entry;
   const rewardDistance  = direction === 'Long' ? exitOrTP - entry    : entry - exitOrTP;
@@ -48,144 +49,75 @@ export function computePriceBasedRR(
   return rewardDistance / riskDistance;
 }
 
+const positive = (n: number) => Number.isFinite(n) && n > 0;
+const round = (n: number, digits: number) => Number(n.toFixed(digits));
+
+// Lots × units per lot × cash per unit for a 1.0 price move.
+export function cashPerPriceUnit(lots: number, contractSize = 1, pointValue = 1) {
+  if (![lots, contractSize, pointValue].every(positive)) return 0;
+  return lots * contractSize * pointValue;
+}
+
 export function calculateRiskAndPositionSize(params: PositionCalculationParams): PositionCalculationResult {
-  const {
-    entry,
-    stopLoss,
-    takeProfit = 0,
-    riskPercent,
-    accountBalance,
-    direction,
-    pointValue = 1,
-    contractSize = 1
-  } = params;
-
-  if (!entry || !stopLoss || entry <= 0 || stopLoss <= 0 || accountBalance <= 0 || riskPercent <= 0) {
-    return {
-      stopDistance: 0,
-      targetDistance: 0,
-      riskAmount: 0,
-      plannedRR: 0,
-      positionSize: 0,
-      potentialLoss: 0,
-      potentialProfit: 0,
-      isValid: false,
-      message: 'Invalid price levels or balance'
-    };
+  const { entry, stopLoss, takeProfit = 0, riskPercent, accountBalance, direction,
+    pointValue = 1, contractSize = 1, lotSize } = params;
+  const invalid = (message: string) => ({
+    stopDistance: 0, targetDistance: 0, riskAmount: 0, plannedRR: 0, positionSize: 0,
+    potentialLoss: 0, potentialProfit: 0, isValid: false, message
+  });
+  if (![entry, stopLoss, accountBalance, pointValue, contractSize].every(positive) ||
+      (lotSize === undefined ? !positive(riskPercent) || riskPercent > 100 : !positive(lotSize))) {
+    return invalid('Check prices, balance, risk, lot size and contract values.');
   }
-
-  // Risk distance: always positive when SL is on the correct side of entry
-  const stopDistance   = direction === 'Long' ? (entry - stopLoss)   : (stopLoss - entry);
-  // Reward distance: always positive when TP is on the correct side of entry
-  const targetDistance = takeProfit > 0
-    ? (direction === 'Long' ? (takeProfit - entry) : (entry - takeProfit))
-    : 0;
-
-  if (stopDistance <= 0) {
-    return {
-      stopDistance: 0,
-      targetDistance: 0,
-      riskAmount: 0,
-      plannedRR: 0,
-      positionSize: 0,
-      potentialLoss: 0,
-      potentialProfit: 0,
-      isValid: false,
-      message: direction === 'Long' ? 'Stop Loss must be below Entry for Long' : 'Stop Loss must be above Entry for Short'
-    };
+  const sign = direction === 'Long' ? 1 : -1;
+  const stopDistance = (entry - stopLoss) * sign;
+  const targetDistance = takeProfit === 0 ? 0 : (takeProfit - entry) * sign;
+  if (stopDistance <= 0 || (takeProfit !== 0 && (!positive(takeProfit) || targetDistance <= 0))) {
+    return invalid('Stop and target must be on the correct sides of entry.');
   }
-
-  const riskAmount = (accountBalance * riskPercent) / 100;
-  // Planned RR = reward distance / risk distance (pure price-based, no dollar values involved)
-  const plannedRR = targetDistance > 0 ? targetDistance / stopDistance : 0;
-
-  // Position Sizing: RiskAmount / (StopDistance × PointValue × ContractSize)
-  const positionSize = riskAmount / (stopDistance * (pointValue || 1) * (contractSize || 1));
-  const potentialLoss = riskAmount;
-  const potentialProfit = riskAmount * plannedRR;
-
+  const lossPerLot = stopDistance * cashPerPriceUnit(1, contractSize, pointValue);
+  const positionSize = lotSize ?? (accountBalance * riskPercent / 100) / lossPerLot;
+  const exposure = cashPerPriceUnit(positionSize, contractSize, pointValue);
+  const riskAmount = round(stopDistance * exposure, 2);
+  const potentialProfit = round(targetDistance * exposure, 2);
+  if (!positive(riskAmount) || !positive(positionSize) || !Number.isFinite(potentialProfit)) {
+    return invalid('Position risk must be finite and at least one cent.');
+  }
   return {
-    stopDistance: Number(stopDistance.toFixed(5)),
-    targetDistance: Number(targetDistance.toFixed(5)),
-    riskAmount: Number(riskAmount.toFixed(2)),
-    plannedRR: Number(plannedRR.toFixed(2)),
-    positionSize: Number(positionSize.toFixed(2)),
-    potentialLoss: Number(potentialLoss.toFixed(2)),
-    potentialProfit: Number(potentialProfit.toFixed(2)),
-    isValid: true
+    stopDistance: Number(stopDistance.toPrecision(12)),
+    targetDistance: Number(targetDistance.toPrecision(12)),
+    riskAmount, plannedRR: round(targetDistance / stopDistance, 2), positionSize,
+    potentialLoss: riskAmount, potentialProfit, isValid: true
   };
 }
 
-export interface MultiExitCalculationResult {
-  weightedExitPrice: number;
-  totalRealizedPL: number;
-  totalRealizedR: number;
-  remainingSizePercent: number;
-  exitsCount: number;
-}
-
 export function calculateMultiExitResults(
-  exits: TradeExit[],
-  plannedRiskAmount: number,
-  entry?: number,
-  stopLoss?: number,
-  direction?: 'Long' | 'Short'
-): MultiExitCalculationResult {
-  if (!exits || exits.length === 0) {
-    return {
-      weightedExitPrice: 0,
-      totalRealizedPL: 0,
-      totalRealizedR: 0,
-      remainingSizePercent: 100,
-      exitsCount: 0
-    };
-  }
-
-  let totalWeight = 0;
-  let weightedPriceSum = 0;
-  let totalPL = 0;
-  // Weighted sum of per-exit R values (each exit's R × its size %)
-  let weightedRSum = 0;
-
-  const initialRisk = (entry && stopLoss && direction)
-    ? (direction === 'Long' ? entry - stopLoss : stopLoss - entry)
-    : 0;
-
-  exits.forEach(exit => {
-    const sizePct = exit.sizePercent || 0;
-    totalWeight += sizePct;
-    weightedPriceSum += (exit.exitPrice || 0) * sizePct;
-    totalPL += (exit.realizedPL || 0);
-
-    // Per-exit R = price distance / initial risk (pure price-based, no lot size)
-    if (entry && initialRisk > 0 && exit.exitPrice) {
-      const exitPriceDiff = direction === 'Long'
-        ? exit.exitPrice - entry
-        : entry - exit.exitPrice;
-      const exitR = exitPriceDiff / initialRisk;
-      weightedRSum += exitR * sizePct;
+  exits: TradeExit[], plannedRiskAmount: number, entry?: number, stopLoss?: number,
+  direction?: Trade['direction']
+) {
+  let percent = 0;
+  let weighted = 0;
+  let realized = 0;
+  let r = 0;
+  const preview = entry !== undefined && stopLoss !== undefined && direction !== undefined;
+  const valid = exits.every(exit => {
+    if (!positive(exit.sizePercent) || !positive(exit.exitPrice)) return false;
+    percent += exit.sizePercent;
+    weighted += exit.exitPrice * exit.sizePercent;
+    if (preview) {
+      r += computePriceBasedRR(entry, stopLoss, exit.exitPrice, direction) * exit.sizePercent / 100;
+    } else {
+      realized += exit.realizedPL;
     }
+    return percent <= 100 + 1e-8;
   });
-
-  const weightedExitPrice = totalWeight > 0 ? weightedPriceSum / totalWeight : 0;
-
-  let totalRealizedR = 0;
-  if (initialRisk > 0 && totalWeight > 0) {
-    // Weighted average R across all partial exits
-    // = sum(exitR × sizePercent) / totalSizePercent
-    totalRealizedR = weightedRSum / totalWeight;
-  } else if (plannedRiskAmount > 0) {
-    // Fallback: dollar-based when price levels aren't available
-    totalRealizedR = totalPL / plannedRiskAmount;
-  }
-
-  const remainingSizePercent = Math.max(0, 100 - totalWeight);
-
+  if (!preview && plannedRiskAmount > 0) r = realized / plannedRiskAmount;
   return {
-    weightedExitPrice: Number(weightedExitPrice.toFixed(5)),
-    totalRealizedPL: Number(totalPL.toFixed(2)),
-    totalRealizedR: Number(totalRealizedR.toFixed(2)),
-    remainingSizePercent: Number(remainingSizePercent.toFixed(1)),
+    isValid: valid,
+    weightedExitPrice: valid && percent ? Number((weighted / percent).toPrecision(12)) : 0,
+    totalRealizedPL: valid ? round(preview ? r * plannedRiskAmount : realized, 2) : 0,
+    totalRealizedR: valid ? round(r, 6) : 0,
+    remainingSizePercent: valid ? Math.max(0, round(100 - percent, 8)) : 0,
     exitsCount: exits.length
   };
 }
@@ -214,20 +146,37 @@ export interface PortfolioMetrics {
   maxConsecutiveWins: number;
   maxConsecutiveLosses: number;
   currentStreak: number; // + for wins, - for losses
-  avgAdherencePercent: number;
-  overallQualityScore: number; // 1-10
+  avgAdherencePercent: number | null;
+  overallQualityScore: number | null; // 1-10
   violationCount: number;
   hasEnoughData: boolean;
 }
 
-export function calculatePortfolioMetrics(trades: Trade[], accountInitialBalance: number = 10000): PortfolioMetrics {
-  const closedTrades = trades
-    .filter(t => t.status === 'Closed' && !t.isArchived)
-    .sort((a, b) => {
-      const dateTimeA = a.date + 'T' + (a.time || '00:00');
-      const dateTimeB = b.date + 'T' + (b.time || '00:00');
-      return dateTimeA.localeCompare(dateTimeB);
-    });
+export function compareTrades(a: Trade, b: Trade) {
+  const key = (t: Trade) => t.date + 'T' + (t.time || '00:00').padEnd(8, ':00');
+  return key(a).localeCompare(key(b)) || a.id.localeCompare(b.id);
+}
+
+export function outcomeFor(net: number, hint?: TradeOutcome): TradeOutcome {
+  if (net > 0) return hint === 'Partial Win' ? hint : 'Win';
+  if (net < 0) return hint === 'Partial Loss' ? hint : 'Loss';
+  return 'Breakeven';
+}
+
+export function adherence(snapshot?: Pick<TradeChecklistSnapshot, 'items'> & Partial<TradeChecklistSnapshot>): number | null {
+  const items = snapshot?.items;
+  if (items?.length) return Number((100 * items.filter(i => i.checked).length / items.length).toFixed(2));
+  if (snapshot?.total && snapshot.completed !== undefined && snapshot.total > 0 && snapshot.completed >= 0 && snapshot.completed <= snapshot.total)
+    return Number((100 * snapshot.completed / snapshot.total).toFixed(2));
+  return null;
+}
+
+export function formatAdherence(value: number | null) {
+  return value === null ? 'N/A' : value + '%';
+}
+
+export function calculatePortfolioMetrics(trades: Trade[], accountInitialBalance = 0): PortfolioMetrics {
+  const closedTrades = trades.filter(t => t.status === 'Closed' && !t.isArchived).sort(compareTrades);
 
   if (closedTrades.length === 0) {
     return {
@@ -254,15 +203,12 @@ export function calculatePortfolioMetrics(trades: Trade[], accountInitialBalance
       maxConsecutiveWins: 0,
       maxConsecutiveLosses: 0,
       currentStreak: 0,
-      avgAdherencePercent: 0,
-      overallQualityScore: 0,
+      avgAdherencePercent: null,
+      overallQualityScore: null,
       violationCount: 0,
       hasEnoughData: false
     };
   }
-
-  // Sort by date ascending for sequential metrics
-  const sorted = [...closedTrades].sort((a, b) => new Date(`${a.date}T${a.time || '00:00'}`).getTime() - new Date(`${b.date}T${b.time || '00:00'}`).getTime());
 
   let winningCount = 0;
   let losingCount = 0;
@@ -272,8 +218,6 @@ export function calculatePortfolioMetrics(trades: Trade[], accountInitialBalance
   let grossLosses = 0;
   let totalPL = 0;
   let totalR = 0;
-  let winningR = 0;
-  let losingR = 0;
   let largestWinPL = 0;
   let largestLossPL = 0;
 
@@ -294,10 +238,8 @@ export function calculatePortfolioMetrics(trades: Trade[], accountInitialBalance
   let maxDDAmount = 0;
   let maxDDPercent = 0;
 
-  let explicitWinCount = 0;
-  let explicitWinR = 0;
-
-  sorted.forEach(t => {
+  let adherenceCount = 0;
+  closedTrades.forEach(t => {
     const pl = t.result?.netPL || 0;
     const r = t.result?.rMultiple || 0;
     totalPL += pl;
@@ -312,38 +254,18 @@ export function calculatePortfolioMetrics(trades: Trade[], accountInitialBalance
     if (ddAmount > maxDDAmount) maxDDAmount = ddAmount;
     if (ddPercent > maxDDPercent) maxDDPercent = ddPercent;
 
-    let isWin = false;
-    let isLoss = false;
-    const outcomeStatus = t.result?.status;
-
-    if (outcomeStatus === 'Win' || outcomeStatus === 'Partial Win') {
-      isWin = true;
-      explicitWinCount++;
-      explicitWinR += r;
-    } else if (outcomeStatus === 'Loss' || outcomeStatus === 'Partial Loss') {
-      isLoss = true;
-    } else if (outcomeStatus === 'Breakeven') {
-      isWin = false;
-      isLoss = false;
-    } else {
-      if (pl > 0.01) isWin = true;
-      else if (pl < -0.01) isLoss = true;
-    }
-
-    if (isWin) {
+    if (pl > 0) {
       winningCount++;
       grossWins += pl;
-      winningR += r;
       if (pl > largestWinPL) largestWinPL = pl;
 
       currentWins++;
       currentLosses = 0;
       if (currentWins > maxWinsStreak) maxWinsStreak = currentWins;
       lastOutcome = 'win';
-    } else if (isLoss) {
+    } else if (pl < 0) {
       losingCount++;
       grossLosses += Math.abs(pl);
-      losingR += Math.abs(r);
       if (pl < largestLossPL) largestLossPL = pl;
 
       currentLosses++;
@@ -357,10 +279,11 @@ export function calculatePortfolioMetrics(trades: Trade[], accountInitialBalance
       lastOutcome = 'breakeven';
     }
 
-    const adherence = t.checklistSnapshot?.adherencePercent !== undefined
-      ? t.checklistSnapshot.adherencePercent
-      : 100;
-    totalAdherence += adherence;
+    const percent = adherence(t.checklistSnapshot);
+    if (percent !== null) {
+      totalAdherence += percent;
+      adherenceCount++;
+    }
 
     if (t.qualityScores?.overall) {
       totalQuality += t.qualityScores.overall;
@@ -372,29 +295,19 @@ export function calculatePortfolioMetrics(trades: Trade[], accountInitialBalance
     }
   });
 
-  // Win Rate = (Wins + Partial Wins) / (Total Trades − Breakevens) × 100
-  // Breakevens are excluded from the denominator as they are neutral outcomes.
-  const effectiveTrades = closedTrades.length - breakevenCount;
-  const winRate = effectiveTrades > 0 ? (winningCount / effectiveTrades) * 100 : 0;
-  const avgWinPL = winningCount > 0 ? grossWins / winningCount : 0;
-  const avgLossPL = losingCount > 0 ? grossLosses / losingCount : 0;
-  const avgR = explicitWinCount > 0 ? explicitWinR / explicitWinCount : 0;
-
-  const profitFactor = grossLosses > 0 ? grossWins / grossLosses : grossWins > 0 ? 999 : 0;
-
-  // Expectancy (dollar) = (WinRate * AvgWin) - (LossRate * AvgLoss)
-  const lossRate = effectiveTrades > 0 ? (losingCount / effectiveTrades) : 0;
-  const expectancy = ((winRate / 100) * avgWinPL) - (lossRate * avgLossPL);
-  // ExpectancyR = average R of Win + Partial Win trades only (losses excluded)
+  const decisive = winningCount + losingCount;
+  const winRate = decisive ? winningCount * 100 / decisive : 0;
+  const avgWinPL = winningCount ? grossWins / winningCount : 0;
+  const avgLossPL = losingCount ? grossLosses / losingCount : 0;
+  const avgR = totalR / closedTrades.length;
+  const profitFactor = grossLosses ? grossWins / grossLosses : grossWins ? Infinity : 0;
+  const expectancy = totalPL / closedTrades.length;
   const expectancyR = avgR;
 
   const currentDDAmount = peakBalance - currentBalance;
   const currentDDPercent = peakBalance > 0 ? (currentDDAmount / peakBalance) * 100 : 0;
 
   const currentStreak = lastOutcome === 'win' ? currentWins : lastOutcome === 'loss' ? -currentLosses : 0;
-  const avgAdherencePercent = closedTrades.length > 0 ? totalAdherence / closedTrades.length : 0;
-  const overallQualityScore = avgAdherencePercent / 10;
-
   return {
     totalTrades: trades.length,
     closedTradesCount: closedTrades.length,
@@ -419,8 +332,8 @@ export function calculatePortfolioMetrics(trades: Trade[], accountInitialBalance
     maxConsecutiveWins: maxWinsStreak,
     maxConsecutiveLosses: maxLossesStreak,
     currentStreak,
-    avgAdherencePercent: Number(avgAdherencePercent.toFixed(1)),
-    overallQualityScore: Number(overallQualityScore.toFixed(1)),
+    avgAdherencePercent: adherenceCount ? Number((totalAdherence / adherenceCount).toFixed(1)) : null,
+    overallQualityScore: qualityCount ? Number((totalQuality / qualityCount).toFixed(1)) : null,
     violationCount: totalViolations,
     hasEnoughData: closedTrades.length >= 1
   };
@@ -451,8 +364,8 @@ export function calculateAdherenceBuckets(trades: Trade[]): AdherenceBucketMetri
 
   return buckets.map(b => {
     const bucketTrades = closed.filter(t => {
-      const p = t.checklistSnapshot?.adherencePercent ?? 0;
-      return p >= b.min && p <= b.max;
+      const p = adherence(t.checklistSnapshot);
+      return p !== null && p >= b.min && Math.floor(p) <= b.max;
     });
 
     const metrics = calculatePortfolioMetrics(bucketTrades);
@@ -511,7 +424,7 @@ export function calculateProfitConsistency(
   const totalNetPL = closedTrades.reduce((sum, t) => sum + (t.result?.netPL || 0), 0);
 
   // Need positive net PL to be meaningful
-  if (totalNetPL <= 0) return { ...empty, totalClosedTrades: closedTrades.length };
+  if (totalNetPL <= 0) return { ...empty, totalNetPL: Number(totalNetPL.toFixed(2)), totalClosedTrades: closedTrades.length };
 
   // The maximum any single trade is allowed to earn
   const consistencyLimit = (consistencyTarget / 100) * totalNetPL;
@@ -540,59 +453,103 @@ export function calculateProfitConsistency(
   };
 }
 
-// =====================================================================
-// TRADE RESULT HYDRATION
-// Fixes trades saved with netPL=0 due to the old CloseTradeModal bug.
-// Applied at data-load time — does NOT mutate the database.
-// Uses price-distance / initial-risk-distance * riskAmount which is
-// unit-agnostic and works for Forex, Indices, Crypto, etc.
-// =====================================================================
+// Never infer missing fills from a zero net result. It may be a genuine breakeven.
 export function rehydrateTradeResult(trade: Trade): Trade {
-  const { status, actual, planned, direction, result } = trade;
+  if (trade.status !== 'Closed') return trade;
+  const status = outcomeFor(trade.result.netPL, trade.result.status);
+  return { ...trade, result: { ...trade.result, status } };
+}
 
-  // Only fix Closed trades where netPL is exactly 0 but an exit price is recorded
-  if (
-    status !== 'Closed' ||
-    result?.netPL !== 0 ||
-    !actual?.exit ||
-    actual.exit === 0
-  ) {
-    return trade;
-  }
+export interface Fill {
+  price: number;
+  percent: number; // share of original position, never of the remaining lots
+  fees: number;
+  commission: number;
+  swap: number; // signed credit or debit
+  slippage: number; // extra cash cost not already reflected in price
+  reason: TradeOutcome;
+}
 
-  const entry = planned?.entry || actual?.entry || 0;
-  const sl = planned?.stopLoss || 0;
-  const actualExit = actual.exit;
-  const riskAmount = planned?.riskAmount || 0;
+export function filledExits(trade: Trade): TradeExit[] {
+  // The old wizard stored planned targets in trade_exits without a filled quantity.
+  return trade.exits.filter(exit => positive(exit.sizeQuantity ?? 0));
+}
 
-  if (!entry || !actualExit || entry === actualExit) return trade;
+export function remainingPercent(trade: Trade) {
+  const filled = filledExits(trade).reduce((total, exit) => total + exit.sizePercent, 0);
+  return round(100 - filled, 8);
+}
 
-  // Use the same computePriceBasedRR formula: abs(exit−entry) / abs(entry−SL)
-  const rMultiple = computePriceBasedRR(entry, sl, actualExit, direction);
+export function openRisk(trade: Trade) {
+  return trade.status === 'Open' && !trade.isArchived
+    ? trade.planned.riskAmount * Math.max(0, remainingPercent(trade)) / 100 : 0;
+}
 
-  // Need both riskAmount and a valid rMultiple to recalculate meaningfully
-  if (riskAmount <= 0 || rMultiple === 0) return trade;
+export function positionLots(trade: Trade) {
+  return trade.actual.lotSize ?? trade.planned.lotSize ??
+    (trade.actual.positionSize || trade.planned.positionSize);
+}
 
-  const fees = actual.fees || 0;
-  const commission = actual.commission || 0;
-  const swap = actual.swap || 0;
-  const grossPL = rMultiple * riskAmount;
-  const netPL = grossPL - fees - commission - swap;
+// Shared by the close preview and save. Costs in the form belong to this fill.
+export function recordFill(trade: Trade, fill: Fill, timestamp: string): Trade {
+  const { planned, actual } = trade;
+  const previous = filledExits(trade);
+  const remaining = remainingPercent(trade);
+  const lots = positionLots(trade);
+  const entry = actual.entry || planned.entry;
+  const exposure = cashPerPriceUnit(lots, planned.contractSize, planned.pointValue);
+  if (!['Draft', 'Planned', 'Open'].includes(trade.status) || trade.isArchived)
+    throw new Error('This trade cannot be closed.');
+  if (![entry, exposure, planned.riskAmount, fill.price, fill.percent].every(positive) ||
+      fill.percent > remaining + 1e-8 || fill.percent < 1e-8)
+    throw new Error('Check the entry, risk, size and remaining percentage.');
+  if (![fill.fees, fill.commission, fill.slippage].every(n => Number.isFinite(n) && n >= 0) ||
+      !Number.isFinite(fill.swap)) throw new Error('Check costs and signed swap.');
+  if (trade.status === 'Open' && actual.exit > 0 && !previous.length)
+    throw new Error('Missing fill history. Review this trade before closing it.');
 
-  // Re-derive outcome label from the recalculated value
-  let outcomeStatus = result?.status ?? 'Custom';
-  if (netPL > 0.01) outcomeStatus = 'Win';
-  else if (netPL < -0.01) outcomeStatus = 'Loss';
-  else outcomeStatus = 'Breakeven';
-
+  const complete = Math.abs(fill.percent - remaining) < 1e-8;
+  const percent = complete ? remaining : fill.percent;
+  const direction = trade.direction === 'Long' ? 1 : -1;
+  const exit: TradeExit = {
+    id: '', levelName: complete ? 'Final exit' : 'Partial exit', exitPrice: fill.price,
+    sizePercent: percent, sizeQuantity: lots * percent / 100,
+    realizedPL: 0, realizedR: 0, exitReason: fill.reason, timestamp
+  };
+  const exits = [...previous, exit];
+  const summary = calculateMultiExitResults(exits, planned.riskAmount);
+  if (!summary.isValid) throw new Error('Invalid exit breakdown.');
+  const gross = exits.reduce((sum, e) =>
+    sum + direction * (e.exitPrice - entry) * exposure * e.sizePercent / 100, 0);
+  const fees = actual.fees + fill.fees;
+  const commission = actual.commission + fill.commission;
+  const swap = actual.swap + fill.swap;
+  const slippage = actual.slippage + fill.slippage;
+  const netPL = round(gross - fees - commission + swap - slippage, 2);
+  const rMultiple = round(netPL / planned.riskAmount, 6);
+  if (![gross, netPL, rMultiple].every(Number.isFinite)) throw new Error('Invalid fill totals.');
+  // Assign the rounding residual to the latest fill, keeping child totals additive.
+  exit.realizedPL = round(netPL - summary.totalRealizedPL, 2);
+  exit.realizedR = round(rMultiple - summary.totalRealizedR, 6);
+  const status = outcomeFor(netPL, complete ? fill.reason : netPL > 0 ? 'Partial Win' : 'Partial Loss');
   return {
-    ...trade,
-    result: {
-      ...result,
-      status: outcomeStatus,
-      netPL: Number(netPL.toFixed(2)),
-      grossPL: Number(grossPL.toFixed(2)),
-      rMultiple: Number(rMultiple.toFixed(2))
-    }
+    ...trade, exits, status: complete ? 'Closed' : 'Open', updatedAt: timestamp,
+    actual: { ...actual, entry, exit: summary.weightedExitPrice, positionSize: lots,
+      fees, commission, swap, slippage, exitReason: fill.reason },
+    result: { status, grossPL: round(gross, 2), netPL, rMultiple },
+    timeline: [...trade.timeline, {
+      id: '', timestamp, type: complete ? 'Closed' : 'Partial Exit',
+      description: `${percent}% at ${fill.price} · ${status}`
+    }]
+  };
+}
+
+// A reopen explicitly reverses settlement. Preserve historical timeline events.
+export function resetExecution(trade: Trade): Trade {
+  return {
+    ...trade, exits: [],
+    actual: { entry: trade.planned.entry, exit: 0, positionSize: trade.planned.positionSize,
+      lotSize: trade.planned.lotSize, fees: 0, commission: 0, swap: 0, slippage: 0, exitReason: '' },
+    result: { status: 'Custom', grossPL: 0, netPL: 0, rMultiple: 0 }
   };
 }
