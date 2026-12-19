@@ -1,4 +1,4 @@
-import { cashPerPriceUnit, adherence, formatAdherence } from '../utils/calculations';
+import { filledExits, cashPerPriceUnit, adherence, formatAdherence } from '../utils/calculations';
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
 import { PageId } from '../components/layout/Sidebar';
@@ -28,6 +28,7 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
   const account = accounts.find(a => a.id === trade.accountId);
   const setup = setups.find(s => s.id === trade.setupId);
 
+  const hasResult = trade.status === 'Closed' || (trade.status === 'Open' && filledExits(trade).length > 0);
   const isWin = (trade.result?.netPL || 0) > 0;
   const isLoss = (trade.result?.netPL || 0) < 0;
 
@@ -84,9 +85,9 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
           <div className="text-right">
             <div className="text-[10px] uppercase font-bold text-slate-400">Net Realized P&L</div>
             <div className={`text-2xl font-bold font-mono ${isWin ? 'text-emerald-600' : isLoss ? 'text-rose-600' : 'text-slate-700'}`}>
-              {trade.status === 'Closed' ? `${isWin ? '+' : ''}$${trade.result?.netPL}` : trade.status}
+              {hasResult ? `${isWin ? '+' : ''}$${trade.result?.netPL}` : trade.status}
             </div>
-            {trade.status === 'Closed' && (
+            {hasResult && (
               <div className="text-xs font-bold font-mono text-slate-600 mt-0.5">
                 Realized: <span className={isWin ? 'text-emerald-600' : 'text-rose-600'}>{isWin ? '+' : ''}{trade.result?.rMultiple}R</span>
               </div>
@@ -117,7 +118,7 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
           </div>
           <div>
             <div className="text-slate-400 text-[10px]">Risk Amount ($)</div>
-            <div className="font-bold text-slate-800">${trade.planned?.riskAmount} ({trade.planned?.riskPercent}%)</div>
+            <div className="font-bold text-slate-800">${trade.planned?.riskAmount} ({Number(trade.planned.riskPercent.toFixed(3))}%)</div>
           </div>
           <div>
             <div className="text-slate-400 text-[10px]">Planned Profit ($)</div>

@@ -21,7 +21,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
 
   // Form State
   const [tradeId, setTradeId] = useState<string>(existingTrade?.id || '');
-  const [accountId, setAccountId] = useState<string>(existingTrade?.accountId || accounts[0]?.id || '');
+  const [accountId, setAccountId] = useState<string>(existingTrade?.accountId || accounts.find(a => a.id === settings.defaultAccountId)?.id || accounts[0]?.id || '');
   const [setupId, setSetupId] = useState<string>(existingTrade?.setupId ?? setups[0]?.id ?? '');
   const [symbol, setSymbol] = useState<string>(existingTrade?.symbol || 'EURUSD');
   const [direction, setDirection] = useState<'Long' | 'Short'>(existingTrade?.direction || 'Long');
@@ -123,7 +123,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
   const selectedAccount = accounts.find(a => a.id === accountId);
   // Editing notes or a target must not resize a historical trade at today's balance.
   const original = existingTrade?.accountId === accountId ? existingTrade.planned : undefined;
-  const riskPercent = original?.riskPercent || (selectedAccount?.defaultRiskPercent ?? settings.defaultRiskPercent);
+  const riskPercent = original?.riskPercent ?? settings.defaultRiskPercent;
   const accountBalance = original?.riskAmount && original.riskPercent > 0
     ? original.riskAmount * 100 / original.riskPercent : selectedAccount?.currentBalance ?? 0;
 
@@ -650,6 +650,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
             </label>
           </div>
 
+          {!riskCalc.isValid && !keepFills && <p role="alert" className="text-xs text-rose-700">{riskCalc.message}</p>}
           {keepFills && <p className="text-xs text-slate-500">Sizing is locked after execution. Returning to Draft clears all fills and costs.</p>}
           {/* Computed Risk Output Box */}
           <div className="bg-slate-900 text-white p-4 rounded-lg space-y-3 font-mono">
@@ -764,6 +765,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
           </div>
 
           <div className="p-3 bg-slate-100 rounded border border-slate-200 flex items-center justify-between text-xs font-mono">
+            {!exitCalc.isValid && <span role="alert">Check prices and sizes. Total cannot exceed 100%.</span>}
             <div>Weighted Exit Price: <strong className="text-slate-900">{exitCalc.weightedExitPrice}</strong></div>
             <div>Total R: <strong className="text-slate-900">{exitCalc.totalRealizedR}R</strong></div>
           </div>

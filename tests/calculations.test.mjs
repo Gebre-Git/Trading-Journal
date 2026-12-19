@@ -122,3 +122,35 @@ test('zero risk, nonfinite costs, negative fees and zero exit sizes fail closed'
     assert.throws(() => calc.recordFill(open, { ...fill, ...bad }, 'invalid'));
   assert.throws(() => calc.recordFill({ ...open, planned: { ...open.planned, riskAmount: 0 } }, fill, 'invalid'));
 });
+
+test('partial labels use net sign and a cent counts as a decisive result', () => {
+  const rows = [closed(0.01, 0.01), closed(-0.02, -0.02), closed(-0.03, -0.03), closed(0, 0)];
+  rows[0].result.status = 'Partial Win';
+  rows[1].result.status = 'Partial Loss';
+  const m = calc.calculatePortfolioMetrics(rows);
+  assert.deepEqual([m.winningTradesCount, m.losingTradesCount, m.breakevenTradesCount], [1, 2, 1]);
+  assert.deepEqual([m.winRate, m.profitFactor, m.avgR, m.expectancy], [33.3, 0.2, -0.01, -0.01]);
+});
+
+test('fractional fills finish at 100% without dropping a cent or double counting', () => {
+  const execute = (trade, percent) => calc.recordFill(trade, {
+    ...fill, percent, price: 101, commission: 0, fees: 0, swap: 0, slippage: 0
+  }, 'fill');
+  const first = execute(open, 33.33);
+  const second = execute(first, 33.33);
+  assert.equal(calc.remainingPercent(second), 33.34);
+  const end = execute(second, 33.34);
+  assert.equal(end.status, 'Closed');
+  assert.equal(end.result.netPL, 25);
+  assert.equal(end.exits.reduce((cents, e) => cents + Math.round(e.realizedPL * 100), 0), 2500);
+  assert.equal(calc.openRisk({ ...first, isArchived: true }), 0);
+});
+
+test('sub-cent price changes use full units and short-side signs', () => {
+  const forex = calc.calculateRiskAndPositionSize({
+    entry: 1.1, stopLoss: 1.102, takeProfit: 1.094, direction: 'Short',
+    accountBalance: 10000, riskPercent: 1, contractSize: 100000, pointValue: 1
+  });
+  assert(Math.abs(forex.positionSize - 0.5) < 1e-10);
+  assert.deepEqual([forex.potentialLoss, forex.potentialProfit, forex.plannedRR], [100, 300, 3]);
+});

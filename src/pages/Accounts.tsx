@@ -52,6 +52,7 @@ export const Accounts: React.FC = () => {
         currency: editingAccount.currency || '$',
         initialBalance: Number(editingAccount.initialBalance) || 0,
         currentBalance: editingAccount.currentBalance ?? 0,
+        defaultRiskPercent: editingAccount.defaultRiskPercent,
         consistencyRatePercent: editingAccount.consistencyRatePercent !== undefined && !isNaN(Number(editingAccount.consistencyRatePercent)) ? Number(editingAccount.consistencyRatePercent) : 0,
         dailyLossLimitPercent: editingAccount.dailyLossLimitPercent !== undefined && !isNaN(Number(editingAccount.dailyLossLimitPercent)) ? Number(editingAccount.dailyLossLimitPercent) : 3.0,
         maxDrawdownPercent: editingAccount.maxDrawdownPercent !== undefined && !isNaN(Number(editingAccount.maxDrawdownPercent)) ? Number(editingAccount.maxDrawdownPercent) : 6.0,
