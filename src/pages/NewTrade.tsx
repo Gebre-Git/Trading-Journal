@@ -38,7 +38,9 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
   const [stopLossPrice, setStopLossPrice] = useState<number>(existingTrade?.planned?.stopLoss || 1.0830);
   const [takeProfitPrice, setTakeProfitPrice] = useState<number>(existingTrade?.planned?.takeProfit || 1.0910);
   const [lotSizeStr, setLotSizeStr] = useState<string>(existingTrade?.planned?.lotSize?.toString() || '');
-  const riskPercent = existingTrade?.planned?.riskPercent || settings.defaultRiskPercent || 1.0;
+  const [pointValue, setPointValue] = useState(existingTrade?.planned.pointValue ?? 1);
+  const [contractSize, setContractSize] = useState(existingTrade?.planned.contractSize ?? 1);
+  const lotSize = lotSizeStr === '' ? undefined : Number(lotSizeStr);
 
   // Partial Exits
   const [exits, setExits] = useState<TradeExit[]>(existingTrade?.exits || [
@@ -116,7 +118,11 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
 
   // Account balance lookup
   const selectedAccount = accounts.find(a => a.id === accountId);
-  const accountBalance = selectedAccount?.currentBalance ?? 0;
+  // Editing notes or a target must not resize a historical trade at today's balance.
+  const original = existingTrade?.accountId === accountId ? existingTrade.planned : undefined;
+  const riskPercent = original?.riskPercent || (selectedAccount?.defaultRiskPercent ?? settings.defaultRiskPercent);
+  const accountBalance = original?.riskAmount && original.riskPercent > 0
+    ? original.riskAmount * 100 / original.riskPercent : selectedAccount?.currentBalance ?? 0;
 
   // Compute Position & Risk metrics live
   const riskCalc = calculateRiskAndPositionSize({
@@ -124,7 +130,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
     stopLoss: stopLossPrice,
     takeProfit: takeProfitPrice,
     riskPercent,
-    accountBalance,
+    accountBalance, pointValue, contractSize, lotSize,
     direction
   });
 
@@ -139,6 +145,10 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
 
   const handleSaveTrade = async () => {
     if (saving) return;
+    if (!riskCalc.isValid || !exitCalc.isValid) {
+      showNotification('error', riskCalc.message ?? 'Check exit prices and percentages. Total cannot exceed 100%.');
+      return;
+    }
     const newTradeRecord: Trade = {
       id: tradeId,
       accountId,
@@ -157,18 +167,19 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
         entry: entryPrice,
         stopLoss: stopLossPrice,
         takeProfit: takeProfitPrice,
-        riskPercent,
+        riskPercent: lotSize === undefined ? riskPercent : riskCalc.riskAmount * 100 / accountBalance,
+        pointValue, contractSize, leverage: original?.leverage,
         riskAmount: riskCalc.riskAmount,
         plannedRR: riskCalc.plannedRR,
         positionSize: riskCalc.positionSize,
-        lotSize: parseFloat(lotSizeStr) > 0 ? parseFloat(lotSizeStr) : undefined
+        lotSize
       },
 
       actual: existingTrade?.actual || {
         entry: entryPrice,
         exit: 0,
         positionSize: riskCalc.positionSize,
-        lotSize: parseFloat(lotSizeStr) > 0 ? parseFloat(lotSizeStr) : undefined,
+        lotSize,
         fees: 0,
         commission: 0,
         swap: 0,
@@ -585,10 +596,18 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                 inputMode="decimal"
                 value={lotSizeStr}
                 onChange={e => setLotSizeStr(e.target.value)}
-                placeholder="e.g. 1.0"
+                placeholder={`Auto: ${Number(riskCalc.positionSize.toPrecision(7))}`}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
             </div>
+            <label className="text-xs font-semibold text-slate-700">Units per lot
+              <input type="number" step="any" value={contractSize} onChange={e => setContractSize(Number(e.target.value))}
+                className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700">Point value (per unit, 1.0 move)
+              <input type="number" step="any" value={pointValue} onChange={e => setPointValue(Number(e.target.value))}
+                className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono" />
+            </label>
           </div>
 
           {/* Computed Risk Output Box */}
@@ -597,7 +616,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
               <div>
                 <div className="text-slate-400 text-[10px]">Stop Distance</div>
-                <div className="text-sm font-bold">{riskCalc.stopDistance} pips/pts</div>
+                <div className="text-sm font-bold">{riskCalc.stopDistance}</div>
               </div>
               <div>
                 <div className="text-slate-400 text-[10px]">Planned R:R</div>
@@ -609,7 +628,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
               </div>
               <div>
                 <div className="text-slate-400 text-[10px]">Planned Profit ($)</div>
-                <div className="text-sm font-bold text-emerald-400">${Number((riskCalc.riskAmount * riskCalc.plannedRR).toFixed(2))}</div>
+                <div className="text-sm font-bold text-emerald-400">${riskCalc.potentialProfit}</div>
               </div>
             </div>
           </div>
@@ -637,7 +656,11 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                   exitReason: 'Partial Profit',
                   timestamp: new Date().toISOString()
                 };
-                setExits([...exits, newExit]);
+                const last = exits[exits.length - 1];
+                if (last && !exitCalc.remainingSizePercent) {
+                  const half = last.sizePercent / 2;
+                  setExits([...exits.slice(0, -1), { ...last, sizePercent: half }, { ...newExit, sizePercent: half }]);
+                } else setExits([...exits, { ...newExit, sizePercent: exitCalc.remainingSizePercent }]);
               }}
               className="px-3 py-1 bg-slate-900 text-white rounded text-xs font-medium hover:bg-slate-800"
             >
@@ -655,13 +678,13 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                     value={ex.levelName}
                     onChange={e => {
                       const updated = [...exits];
-                      updated[idx].levelName = e.target.value;
+                      updated[idx] = { ...ex, levelName: e.target.value };
                       setExits(updated);
                     }}
                     className="w-full px-2 py-1 border rounded text-xs font-mono"
                   />
                 </div>
-                <div className="col-span-3">
+                <div className="col-span-2">
                   <label className="text-[10px] text-slate-500 block font-medium">Exit Price</label>
                   <input
                     type="number"
@@ -670,12 +693,17 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                     value={ex.exitPrice}
                     onChange={e => {
                       const updated = [...exits];
-                      updated[idx].exitPrice = parseFloat(e.target.value) || 0;
+                      updated[idx] = { ...ex, exitPrice: Number(e.target.value) };
                       setExits(updated);
                     }}
                     className="w-full px-2 py-1 border rounded text-xs font-mono"
                   />
                 </div>
+                <label className="text-[10px] text-slate-500 font-medium">Size %
+                  <input type="number" step="any" min="0" max="100" value={ex.sizePercent}
+                    onChange={e => setExits(exits.map((item, i) => i === idx ? { ...item, sizePercent: Number(e.target.value) } : item))}
+                    className="w-full px-2 py-1 border rounded text-xs font-mono" />
+                </label>
                 <div className="col-span-1 text-right">
                   <button
                     type="button"

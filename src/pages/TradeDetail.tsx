@@ -1,4 +1,4 @@
-import { adherence, formatAdherence } from '../utils/calculations';
+import { cashPerPriceUnit, adherence, formatAdherence } from '../utils/calculations';
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
 import { PageId } from '../components/layout/Sidebar';
@@ -121,11 +121,12 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
           </div>
           <div>
             <div className="text-slate-400 text-[10px]">Planned Profit ($)</div>
-            <div className="font-bold text-emerald-600">${Number(((trade.planned?.riskAmount || 0) * (trade.planned?.plannedRR || 0)).toFixed(2))}</div>
+            <div className="font-bold text-emerald-600">${Number((Math.abs(trade.planned.takeProfit - trade.planned.entry) *
+              cashPerPriceUnit(trade.planned.lotSize ?? trade.planned.positionSize, trade.planned.contractSize, trade.planned.pointValue)).toFixed(2))}</div>
           </div>
           <div>
             <div className="text-slate-400 text-[10px]">Lot Size</div>
-            <div className="font-bold text-slate-800">{trade.planned?.lotSize ?? '—'}</div>
+            <div className="font-bold text-slate-800">{Number((trade.planned.lotSize ?? trade.planned.positionSize).toPrecision(7))}</div>
           </div>
         </div>
       </div>

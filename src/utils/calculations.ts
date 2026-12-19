@@ -9,6 +9,7 @@ export interface PositionCalculationParams {
   direction: 'Long' | 'Short';
   pointValue?: number;
   contractSize?: number;
+  lotSize?: number;
 }
 
 export interface PositionCalculationResult {
@@ -38,7 +39,7 @@ export function computePriceBasedRR(
   exitOrTP: number,
   direction: 'Long' | 'Short'
 ): number {
-  if (!entry || !stopLoss || !exitOrTP || entry <= 0 || stopLoss <= 0 || exitOrTP <= 0) return 0;
+  if (![entry, stopLoss, exitOrTP].every(positive)) return 0;
 
   const riskDistance    = direction === 'Long' ? entry - stopLoss    : stopLoss - entry;
   const rewardDistance  = direction === 'Long' ? exitOrTP - entry    : entry - exitOrTP;
@@ -48,144 +49,75 @@ export function computePriceBasedRR(
   return rewardDistance / riskDistance;
 }
 
+const positive = (n: number) => Number.isFinite(n) && n > 0;
+const round = (n: number, digits: number) => Number(n.toFixed(digits));
+
+// Lots × units per lot × cash per unit for a 1.0 price move.
+export function cashPerPriceUnit(lots: number, contractSize = 1, pointValue = 1) {
+  if (![lots, contractSize, pointValue].every(positive)) return 0;
+  return lots * contractSize * pointValue;
+}
+
 export function calculateRiskAndPositionSize(params: PositionCalculationParams): PositionCalculationResult {
-  const {
-    entry,
-    stopLoss,
-    takeProfit = 0,
-    riskPercent,
-    accountBalance,
-    direction,
-    pointValue = 1,
-    contractSize = 1
-  } = params;
-
-  if (!entry || !stopLoss || entry <= 0 || stopLoss <= 0 || accountBalance <= 0 || riskPercent <= 0) {
-    return {
-      stopDistance: 0,
-      targetDistance: 0,
-      riskAmount: 0,
-      plannedRR: 0,
-      positionSize: 0,
-      potentialLoss: 0,
-      potentialProfit: 0,
-      isValid: false,
-      message: 'Invalid price levels or balance'
-    };
+  const { entry, stopLoss, takeProfit = 0, riskPercent, accountBalance, direction,
+    pointValue = 1, contractSize = 1, lotSize } = params;
+  const invalid = (message: string) => ({
+    stopDistance: 0, targetDistance: 0, riskAmount: 0, plannedRR: 0, positionSize: 0,
+    potentialLoss: 0, potentialProfit: 0, isValid: false, message
+  });
+  if (![entry, stopLoss, accountBalance, pointValue, contractSize].every(positive) ||
+      (lotSize === undefined ? !positive(riskPercent) || riskPercent > 100 : !positive(lotSize))) {
+    return invalid('Check prices, balance, risk, lot size and contract values.');
   }
-
-  // Risk distance: always positive when SL is on the correct side of entry
-  const stopDistance   = direction === 'Long' ? (entry - stopLoss)   : (stopLoss - entry);
-  // Reward distance: always positive when TP is on the correct side of entry
-  const targetDistance = takeProfit > 0
-    ? (direction === 'Long' ? (takeProfit - entry) : (entry - takeProfit))
-    : 0;
-
-  if (stopDistance <= 0) {
-    return {
-      stopDistance: 0,
-      targetDistance: 0,
-      riskAmount: 0,
-      plannedRR: 0,
-      positionSize: 0,
-      potentialLoss: 0,
-      potentialProfit: 0,
-      isValid: false,
-      message: direction === 'Long' ? 'Stop Loss must be below Entry for Long' : 'Stop Loss must be above Entry for Short'
-    };
+  const sign = direction === 'Long' ? 1 : -1;
+  const stopDistance = (entry - stopLoss) * sign;
+  const targetDistance = takeProfit === 0 ? 0 : (takeProfit - entry) * sign;
+  if (stopDistance <= 0 || (takeProfit !== 0 && (!positive(takeProfit) || targetDistance <= 0))) {
+    return invalid('Stop and target must be on the correct sides of entry.');
   }
-
-  const riskAmount = (accountBalance * riskPercent) / 100;
-  // Planned RR = reward distance / risk distance (pure price-based, no dollar values involved)
-  const plannedRR = targetDistance > 0 ? targetDistance / stopDistance : 0;
-
-  // Position Sizing: RiskAmount / (StopDistance × PointValue × ContractSize)
-  const positionSize = riskAmount / (stopDistance * (pointValue || 1) * (contractSize || 1));
-  const potentialLoss = riskAmount;
-  const potentialProfit = riskAmount * plannedRR;
-
+  const lossPerLot = stopDistance * cashPerPriceUnit(1, contractSize, pointValue);
+  const positionSize = lotSize ?? (accountBalance * riskPercent / 100) / lossPerLot;
+  const exposure = cashPerPriceUnit(positionSize, contractSize, pointValue);
+  const riskAmount = round(stopDistance * exposure, 2);
+  const potentialProfit = round(targetDistance * exposure, 2);
+  if (!positive(riskAmount) || !positive(positionSize) || !Number.isFinite(potentialProfit)) {
+    return invalid('Position risk must be finite and at least one cent.');
+  }
   return {
-    stopDistance: Number(stopDistance.toFixed(5)),
-    targetDistance: Number(targetDistance.toFixed(5)),
-    riskAmount: Number(riskAmount.toFixed(2)),
-    plannedRR: Number(plannedRR.toFixed(2)),
-    positionSize: Number(positionSize.toFixed(2)),
-    potentialLoss: Number(potentialLoss.toFixed(2)),
-    potentialProfit: Number(potentialProfit.toFixed(2)),
-    isValid: true
+    stopDistance: Number(stopDistance.toPrecision(12)),
+    targetDistance: Number(targetDistance.toPrecision(12)),
+    riskAmount, plannedRR: round(targetDistance / stopDistance, 2), positionSize,
+    potentialLoss: riskAmount, potentialProfit, isValid: true
   };
 }
 
-export interface MultiExitCalculationResult {
-  weightedExitPrice: number;
-  totalRealizedPL: number;
-  totalRealizedR: number;
-  remainingSizePercent: number;
-  exitsCount: number;
-}
-
 export function calculateMultiExitResults(
-  exits: TradeExit[],
-  plannedRiskAmount: number,
-  entry?: number,
-  stopLoss?: number,
-  direction?: 'Long' | 'Short'
-): MultiExitCalculationResult {
-  if (!exits || exits.length === 0) {
-    return {
-      weightedExitPrice: 0,
-      totalRealizedPL: 0,
-      totalRealizedR: 0,
-      remainingSizePercent: 100,
-      exitsCount: 0
-    };
-  }
-
-  let totalWeight = 0;
-  let weightedPriceSum = 0;
-  let totalPL = 0;
-  // Weighted sum of per-exit R values (each exit's R × its size %)
-  let weightedRSum = 0;
-
-  const initialRisk = (entry && stopLoss && direction)
-    ? (direction === 'Long' ? entry - stopLoss : stopLoss - entry)
-    : 0;
-
-  exits.forEach(exit => {
-    const sizePct = exit.sizePercent || 0;
-    totalWeight += sizePct;
-    weightedPriceSum += (exit.exitPrice || 0) * sizePct;
-    totalPL += (exit.realizedPL || 0);
-
-    // Per-exit R = price distance / initial risk (pure price-based, no lot size)
-    if (entry && initialRisk > 0 && exit.exitPrice) {
-      const exitPriceDiff = direction === 'Long'
-        ? exit.exitPrice - entry
-        : entry - exit.exitPrice;
-      const exitR = exitPriceDiff / initialRisk;
-      weightedRSum += exitR * sizePct;
+  exits: TradeExit[], plannedRiskAmount: number, entry?: number, stopLoss?: number,
+  direction?: Trade['direction']
+) {
+  let percent = 0;
+  let weighted = 0;
+  let realized = 0;
+  let r = 0;
+  const preview = entry !== undefined && stopLoss !== undefined && direction !== undefined;
+  const valid = exits.every(exit => {
+    if (!positive(exit.sizePercent) || !positive(exit.exitPrice)) return false;
+    percent += exit.sizePercent;
+    weighted += exit.exitPrice * exit.sizePercent;
+    if (preview) {
+      r += computePriceBasedRR(entry, stopLoss, exit.exitPrice, direction) * exit.sizePercent / 100;
+    } else {
+      realized += exit.realizedPL;
     }
+    return percent <= 100 + 1e-8;
   });
-
-  const weightedExitPrice = totalWeight > 0 ? weightedPriceSum / totalWeight : 0;
-
-  let totalRealizedR = 0;
-  if (initialRisk > 0 && totalWeight > 0) {
-    // Weighted average R across all partial exits
-    // = sum(exitR × sizePercent) / totalSizePercent
-    totalRealizedR = weightedRSum / totalWeight;
-  } else if (plannedRiskAmount > 0) {
-    // Fallback: dollar-based when price levels aren't available
-    totalRealizedR = totalPL / plannedRiskAmount;
-  }
-
-  const remainingSizePercent = Math.max(0, 100 - totalWeight);
-
+  if (!preview && plannedRiskAmount > 0) r = realized / plannedRiskAmount;
   return {
-    weightedExitPrice: Number(weightedExitPrice.toFixed(5)),
-    totalRealizedPL: Number(totalPL.toFixed(2)),
-    totalRealizedR: Number(totalRealizedR.toFixed(2)),
-    remainingSizePercent: Number(remainingSizePercent.toFixed(1)),
+    isValid: valid,
+    weightedExitPrice: valid && percent ? Number((weighted / percent).toPrecision(12)) : 0,
+    totalRealizedPL: valid ? round(preview ? r * plannedRiskAmount : realized, 2) : 0,
+    totalRealizedR: valid ? round(r, 6) : 0,
+    remainingSizePercent: valid ? Math.max(0, round(100 - percent, 8)) : 0,
     exitsCount: exits.length
   };
 }

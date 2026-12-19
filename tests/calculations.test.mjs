@@ -55,3 +55,31 @@ test('UTC windows have unambiguous boundaries, including PostgreSQL times', () =
   assert.deepEqual(['00:00','02:00','05:00','08:30:00','11:00','13:00','13:30','16:00','20:00']
     .map(time => tradeSession('2026-01-01', time, 'UTC')), expected);
 });
+
+const plan = { entry: 100, stopLoss: 98, takeProfit: 105, direction: 'Long',
+  accountBalance: 5000, riskPercent: 1, contractSize: 10, pointValue: 2 };
+
+test('sizing uses each multiplier once, with an explicit lot override', () => {
+  const auto = calc.calculateRiskAndPositionSize(plan);
+  // Each lot risks 2 × 10 × 2 = 40. 50 / 40 = 1.25.
+  assert.deepEqual([auto.positionSize, auto.riskAmount, auto.potentialProfit], [1.25, 50, 125]);
+  const manual = calc.calculateRiskAndPositionSize({ ...plan, lotSize: 0.25 });
+  assert.deepEqual([manual.positionSize, manual.riskAmount, manual.potentialProfit], [0.25, 10, 25]);
+  const small = calc.calculateRiskAndPositionSize({ ...plan, contractSize: 100000 });
+  assert.equal(small.positionSize, 0.000125);
+  for (const bad of [{ pointValue: 0 }, { contractSize: -1 }, { accountBalance: 0 },
+    { lotSize: NaN }, { entry: Infinity }, { stopLoss: 100 }, { takeProfit: 99 }]) {
+    assert.equal(calc.calculateRiskAndPositionSize({ ...plan, ...bad }).isValid, false);
+  }
+});
+
+test('partial R is relative to the whole position, weighted price to the filled fraction', () => {
+  const first = { exitPrice: 120, sizePercent: 50 };
+  const preview = exits => calc.calculateMultiExitResults(exits, 100, 100, 90, 'Long');
+  const half = preview([first]);
+  assert.deepEqual([half.weightedExitPrice, half.totalRealizedR, half.totalRealizedPL], [120, 1, 100]);
+  const mixed = preview([first, { exitPrice: 90, sizePercent: 25 }]);
+  assert.deepEqual([mixed.weightedExitPrice, mixed.totalRealizedR, mixed.remainingSizePercent], [110, 0.75, 25]);
+  assert.equal(preview([]).remainingSizePercent, 100);
+  for (const sizePercent of [-1, 0, 51, NaN]) assert.equal(preview([first, { ...first, sizePercent }]).isValid, false);
+});
