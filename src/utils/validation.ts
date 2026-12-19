@@ -56,7 +56,7 @@ export function validateSetup(setup: Partial<Setup>): ValidationResult {
       }
     });
   } else {
-    warnings.push('Setup has no checklist items. Trades using this setup will have 100% default adherence.');
+    warnings.push('Setup has no checklist items. Adherence will be unavailable.');
   }
 
   return {

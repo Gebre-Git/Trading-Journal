@@ -69,7 +69,7 @@ export interface TradeChecklistSnapshotItem {
 export interface TradeChecklistSnapshot {
   total: number;
   completed: number;
-  adherencePercent: number;
+  adherencePercent: number | null;
   items: TradeChecklistSnapshotItem[];
 }
 

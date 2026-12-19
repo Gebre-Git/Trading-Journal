@@ -1,3 +1,4 @@
+import { adherence, formatAdherence } from '../utils/calculations';
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
 import { PageId } from '../components/layout/Sidebar';
@@ -138,7 +139,7 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
           </div>
           <div className="text-right font-mono">
             <span className="text-xs font-bold text-slate-900">{trade.checklistSnapshot?.completed}/{trade.checklistSnapshot?.total} Rules Checked</span>
-            <div className="text-xs font-bold text-emerald-600">{trade.checklistSnapshot?.adherencePercent}% Adherence</div>
+            <div className="text-xs font-bold text-emerald-600">{formatAdherence(adherence(trade.checklistSnapshot))} Adherence</div>
           </div>
         </div>
 
@@ -187,12 +188,12 @@ export const TradeDetail: React.FC<TradeDetailProps> = ({ tradeId, onNavigate })
         <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider border-b border-slate-100 pb-2">Process Quality Scores & Reflection</h3>
         
         <div className="grid grid-cols-2 md:grid-cols-6 gap-2 text-center text-xs font-mono bg-slate-50 p-3 rounded border border-slate-200">
-          <div><div className="text-slate-400 text-[10px]">Setup</div><div className="font-bold text-slate-900">{trade.qualityScores?.setup || 8}/10</div></div>
-          <div><div className="text-slate-400 text-[10px]">Execution</div><div className="font-bold text-slate-900">{trade.qualityScores?.execution || 8}/10</div></div>
-          <div><div className="text-slate-400 text-[10px]">Risk Mgmt</div><div className="font-bold text-slate-900">{trade.qualityScores?.riskManagement || 8}/10</div></div>
-          <div><div className="text-slate-400 text-[10px]">Psychology</div><div className="font-bold text-slate-900">{trade.qualityScores?.psychology || 8}/10</div></div>
-          <div><div className="text-slate-400 text-[10px]">Discipline</div><div className="font-bold text-slate-900">{trade.qualityScores?.discipline || 8}/10</div></div>
-          <div><div className="text-slate-400 text-[10px]">Overall</div><div className="font-bold text-emerald-600">{trade.qualityScores?.overall || 8}/10</div></div>
+          <div><div className="text-slate-400 text-[10px]">Setup</div><div className="font-bold text-slate-900">{trade.qualityScores?.setup ? `${trade.qualityScores.setup}/10` : 'N/A'}</div></div>
+          <div><div className="text-slate-400 text-[10px]">Execution</div><div className="font-bold text-slate-900">{trade.qualityScores?.execution ? `${trade.qualityScores.execution}/10` : 'N/A'}</div></div>
+          <div><div className="text-slate-400 text-[10px]">Risk Mgmt</div><div className="font-bold text-slate-900">{trade.qualityScores?.riskManagement ? `${trade.qualityScores.riskManagement}/10` : 'N/A'}</div></div>
+          <div><div className="text-slate-400 text-[10px]">Psychology</div><div className="font-bold text-slate-900">{trade.qualityScores?.psychology ? `${trade.qualityScores.psychology}/10` : 'N/A'}</div></div>
+          <div><div className="text-slate-400 text-[10px]">Discipline</div><div className="font-bold text-slate-900">{trade.qualityScores?.discipline ? `${trade.qualityScores.discipline}/10` : 'N/A'}</div></div>
+          <div><div className="text-slate-400 text-[10px]">Overall</div><div className="font-bold text-emerald-600">{trade.qualityScores?.overall ? `${trade.qualityScores.overall}/10` : 'N/A'}</div></div>
         </div>
 
         {trade.journal?.thesis && (

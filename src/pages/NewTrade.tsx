@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { LazyImage } from '../components/common/LazyImage';
 import { useJournal } from '../context/JournalContext';
 import { Trade, TradeExit, TradeChecklistSnapshotItem, TradeScreenshot } from '../types';
-import { calculateRiskAndPositionSize, calculateMultiExitResults } from '../utils/calculations';
+import { adherence, formatAdherence, calculateRiskAndPositionSize, calculateMultiExitResults } from '../utils/calculations';
 import { validateTrade } from '../utils/validation';
 import { PageId } from '../components/layout/Sidebar';
 
@@ -121,22 +121,22 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       setChecklistItems(existingTrade.checklistSnapshot.items || []);
     } else {
       const selectedSetup = setups.find(s => s.id === setupId);
-      if (selectedSetup && selectedSetup.checklist) {
-        setChecklistItems(selectedSetup.checklist.map(item => ({
+      if (selectedSetup?.checklist) {
+        setChecklistItems(selectedSetup.checklist.filter(item => item.active !== false).map(item => ({
           id: item.id,
           name: item.name,
           description: item.description,
           required: item.required,
-          checked: true,
+          checked: false,
           order: item.order
         })));
-      }
+      } else setChecklistItems([]);
     }
   }, [setupId, setups, existingTrade]);
 
   // Account balance lookup
   const selectedAccount = accounts.find(a => a.id === accountId);
-  const accountBalance = selectedAccount ? selectedAccount.currentBalance : 10000;
+  const accountBalance = selectedAccount?.currentBalance ?? 0;
 
   // Compute Position & Risk metrics live
   const riskCalc = calculateRiskAndPositionSize({
@@ -154,7 +154,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
   // Calculate checklist adherence %
   const completedChecklistCount = checklistItems.filter(i => i.checked).length;
   const totalChecklistCount = checklistItems.length;
-  const adherencePercent = totalChecklistCount > 0 ? Math.round((completedChecklistCount / totalChecklistCount) * 100) : 100;
+  const adherencePercent = adherence({ items: checklistItems });
   const missingRequired = checklistItems.filter(i => i.required && !i.checked);
 
   const handleSaveTrade = async () => {
@@ -222,12 +222,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       },
 
       qualityScores: existingTrade?.qualityScores || {
-        setup: 8,
-        execution: 8,
-        riskManagement: 8,
-        psychology: 8,
-        discipline: 8,
-        overall: 8
+        setup: 0, execution: 0, riskManagement: 0, psychology: 0, discipline: 0, overall: 0
       },
 
       violations,
@@ -504,8 +499,8 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
             </div>
             <div className="text-right">
               <div className="text-sm font-bold font-mono text-slate-900">{completedChecklistCount}/{totalChecklistCount} Checked</div>
-              <div className={`text-xs font-mono font-semibold ${adherencePercent >= 80 ? 'text-emerald-600' : adherencePercent >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>
-                {adherencePercent}% Adherence
+              <div className={`text-xs font-mono font-semibold ${(adherencePercent ?? 0) >= 80 ? 'text-emerald-600' : (adherencePercent ?? 0) >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>
+                {formatAdherence(adherencePercent)} Adherence
               </div>
             </div>
           </div>
@@ -532,7 +527,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                   checked={item.checked}
                   onChange={e => {
                     const updated = [...checklistItems];
-                    updated[idx].checked = e.target.checked;
+                    updated[idx] = { ...item, checked: e.target.checked };
                     setChecklistItems(updated);
                   }}
                   className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
@@ -732,7 +727,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
             </div>
             <div>
               <div className="text-slate-400">Adherence</div>
-              <div className="font-bold text-slate-900 font-mono">{adherencePercent}% ({completedChecklistCount}/{totalChecklistCount})</div>
+              <div className="font-bold text-slate-900 font-mono">{formatAdherence(adherencePercent)} ({completedChecklistCount}/{totalChecklistCount})</div>
             </div>
             <div>
               <div className="text-slate-400">Planned R:R</div>

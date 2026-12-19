@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
-import { calculatePortfolioMetrics, calculateAdherenceBuckets, calculateProfitConsistency } from '../utils/calculations';
+import { compareTrades, formatAdherence, calculatePortfolioMetrics, calculateAdherenceBuckets, calculateProfitConsistency } from '../utils/calculations';
 import { EquityCurveChart, DailyPLBarChart, OutcomesPieChart } from '../components/common/Charts';
 import { PageId } from '../components/layout/Sidebar';
 import { CloseTradeModal } from '../components/common/CloseTradeModal';
@@ -25,7 +25,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   });
 
   const activeAccount = accounts.find(a => a.id === filters.accountId);
-  const initialBalance = activeAccount ? activeAccount.initialBalance : accounts.reduce((acc, a) => acc + a.initialBalance, 0) || 10000;
+  const initialBalance = activeAccount ? activeAccount.initialBalance : accounts.reduce((acc, a) => acc + a.initialBalance, 0);
   
   const metrics = calculatePortfolioMetrics(filteredTrades, initialBalance);
   const adherenceBuckets = calculateAdherenceBuckets(filteredTrades);
@@ -37,7 +37,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   // Closed trades sorted chronologically for equity curve
   const closedTrades = filteredTrades
     .filter(t => t.status === 'Closed' && !t.isArchived)
-    .sort((a, b) => new Date(`${a.date}T${a.time || '00:00'}`).getTime() - new Date(`${b.date}T${b.time || '00:00'}`).getTime());
+    .sort(compareTrades);
 
   let runningBalance = initialBalance;
   const equityPoints = closedTrades.map(t => {
@@ -182,9 +182,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
         {/* Risk to Reward Ratio */}
         <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-          <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Risk to Reward</div>
+          <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Average R</div>
           <div className="text-lg font-bold font-mono text-slate-900 mt-1">
-            {metrics.hasEnoughData ? (metrics.avgR >= 0 ? `1 : ${metrics.avgR || '1.0'}` : `1 : 0`) : 'N/A'}
+            {metrics.hasEnoughData ? `${metrics.avgR}R` : 'N/A'}
           </div>
         </div>
 
@@ -192,7 +192,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
           <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Checklist Adherence</div>
           <div className="text-lg font-bold font-mono text-slate-900 mt-1">
-            {metrics.hasEnoughData ? `${metrics.avgAdherencePercent}%` : 'N/A'}
+            {formatAdherence(metrics.avgAdherencePercent)}
           </div>
         </div>
 
