@@ -83,3 +83,42 @@ test('partial R is relative to the whole position, weighted price to the filled 
   assert.equal(preview([]).remainingSizePercent, 100);
   for (const sizePercent of [-1, 0, 51, NaN]) assert.equal(preview([first, { ...first, sizePercent }]).isValid, false);
 });
+
+const open = {
+  ...closed(0, 0), status: 'Open', direction: 'Long',
+  planned: { ...plan, positionSize: 1.25, riskAmount: 50 },
+  actual: { entry: 100, positionSize: 1.25, exit: 0, fees: 0, commission: 0, swap: 0, slippage: 0 },
+  exits: [{ exitPrice: 500, sizePercent: 100 }], timeline: []
+};
+const fill = { price: 104, percent: 40, fees: 1, commission: 2, swap: -1, slippage: 0.5, reason: 'Win' };
+
+test('actual partial executions replace targets, then add costs exactly once', () => {
+  const part = calc.recordFill(open, fill, 'first');
+  // 0.5 lots × 10 × 2 × 4 = 40. Costs 4.50. 35.50 / 50 = 0.71.
+  assert.deepEqual([part.status, part.exits.length, part.actual.exit, part.result.netPL,
+    part.result.rMultiple, calc.openRisk(part)], ['Open', 1, 104, 35.5, 0.71, 30]);
+  assert.equal(calc.calculatePortfolioMetrics([part]).totalPL, 0);
+  const end = calc.recordFill(part, { ...fill, percent: 60, price: 98, fees: 0, swap: 1, slippage: 0 }, 'last');
+  // Remaining 0.75 lots lose 30 and pay 2 commission with a 1 credit.
+  assert.deepEqual([end.status, end.actual.exit, end.result.grossPL, end.result.netPL,
+    end.result.rMultiple, calc.openRisk(end)], ['Closed', 100.4, 10, 4.5, 0.09, 0]);
+  assert.deepEqual(end.exits.map(e => e.realizedPL), [35.5, -31]);
+  assert.equal(open.exits[0].exitPrice, 500);
+  assert.throws(() => calc.recordFill(part, { ...fill, percent: 61 }, 'over'));
+  assert.throws(() => calc.recordFill(end, fill, 'again'));
+});
+
+test('short uses actual entry and manual lots, and costs can reverse a gain', () => {
+  const short = { ...open, direction: 'Short', planned: { ...open.planned, stopLoss: 102 },
+    actual: { ...open.actual, entry: 99, lotSize: 0.1 } };
+  const end = calc.recordFill(short, { ...fill, price: 98, percent: 100 }, 'exit');
+  assert.deepEqual(end.result, { grossPL: 2, netPL: -2.5, rMultiple: -0.05, status: 'Loss' });
+  const reopened = calc.resetExecution({ ...end, status: 'Open' });
+  assert.deepEqual([reopened.actual.exit, reopened.actual.swap, reopened.exits.length, reopened.result.netPL], [0, 0, 0, 0]);
+});
+
+test('zero risk, nonfinite costs, negative fees and zero exit sizes fail closed', () => {
+  for (const bad of [{ price: 0 }, { percent: 0 }, { commission: -1 }, { slippage: Infinity }, { swap: NaN }])
+    assert.throws(() => calc.recordFill(open, { ...fill, ...bad }, 'invalid'));
+  assert.throws(() => calc.recordFill({ ...open, planned: { ...open.planned, riskAmount: 0 } }, fill, 'invalid'));
+});
