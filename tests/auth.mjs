@@ -1,3 +1,4 @@
+import { verifyTradeWorkflow } from './trade-workflow.mjs';
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
@@ -188,6 +189,7 @@ try {
     }
   }
   console.log('PASS private storage, signing, child writes and trading day ownership');
+  await verifyTradeWorkflow(page, writes);
   await page.getByTitle('Sign Out').first().click();
   await login.waitFor();
   assert(logout);

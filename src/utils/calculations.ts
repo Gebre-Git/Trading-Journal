@@ -459,3 +459,97 @@ export function rehydrateTradeResult(trade: Trade): Trade {
   const status = outcomeFor(trade.result.netPL, trade.result.status);
   return { ...trade, result: { ...trade.result, status } };
 }
+
+export interface Fill {
+  price: number;
+  percent: number; // share of original position, never of the remaining lots
+  fees: number;
+  commission: number;
+  swap: number; // signed credit or debit
+  slippage: number; // extra cash cost not already reflected in price
+  reason: TradeOutcome;
+}
+
+export function filledExits(trade: Trade): TradeExit[] {
+  // The old wizard stored planned targets in trade_exits without a filled quantity.
+  return trade.exits.filter(exit => positive(exit.sizeQuantity ?? 0));
+}
+
+export function remainingPercent(trade: Trade) {
+  const filled = filledExits(trade).reduce((total, exit) => total + exit.sizePercent, 0);
+  return round(100 - filled, 8);
+}
+
+export function openRisk(trade: Trade) {
+  return trade.status === 'Open' && !trade.isArchived
+    ? trade.planned.riskAmount * Math.max(0, remainingPercent(trade)) / 100 : 0;
+}
+
+export function positionLots(trade: Trade) {
+  return trade.actual.lotSize ?? trade.planned.lotSize ??
+    (trade.actual.positionSize || trade.planned.positionSize);
+}
+
+// Shared by the close preview and save. Costs in the form belong to this fill.
+export function recordFill(trade: Trade, fill: Fill, timestamp: string): Trade {
+  const { planned, actual } = trade;
+  const previous = filledExits(trade);
+  const remaining = remainingPercent(trade);
+  const lots = positionLots(trade);
+  const entry = actual.entry || planned.entry;
+  const exposure = cashPerPriceUnit(lots, planned.contractSize, planned.pointValue);
+  if (!['Draft', 'Planned', 'Open'].includes(trade.status) || trade.isArchived)
+    throw new Error('This trade cannot be closed.');
+  if (![entry, exposure, planned.riskAmount, fill.price, fill.percent].every(positive) ||
+      fill.percent > remaining + 1e-8 || fill.percent < 1e-8)
+    throw new Error('Check the entry, risk, size and remaining percentage.');
+  if (![fill.fees, fill.commission, fill.slippage].every(n => Number.isFinite(n) && n >= 0) ||
+      !Number.isFinite(fill.swap)) throw new Error('Check costs and signed swap.');
+  if (trade.status === 'Open' && actual.exit > 0 && !previous.length)
+    throw new Error('Missing fill history. Review this trade before closing it.');
+
+  const complete = Math.abs(fill.percent - remaining) < 1e-8;
+  const percent = complete ? remaining : fill.percent;
+  const direction = trade.direction === 'Long' ? 1 : -1;
+  const exit: TradeExit = {
+    id: '', levelName: complete ? 'Final exit' : 'Partial exit', exitPrice: fill.price,
+    sizePercent: percent, sizeQuantity: lots * percent / 100,
+    realizedPL: 0, realizedR: 0, exitReason: fill.reason, timestamp
+  };
+  const exits = [...previous, exit];
+  const summary = calculateMultiExitResults(exits, planned.riskAmount);
+  if (!summary.isValid) throw new Error('Invalid exit breakdown.');
+  const gross = exits.reduce((sum, e) =>
+    sum + direction * (e.exitPrice - entry) * exposure * e.sizePercent / 100, 0);
+  const fees = actual.fees + fill.fees;
+  const commission = actual.commission + fill.commission;
+  const swap = actual.swap + fill.swap;
+  const slippage = actual.slippage + fill.slippage;
+  const netPL = round(gross - fees - commission + swap - slippage, 2);
+  const rMultiple = round(netPL / planned.riskAmount, 6);
+  if (![gross, netPL, rMultiple].every(Number.isFinite)) throw new Error('Invalid fill totals.');
+  // Assign the rounding residual to the latest fill, keeping child totals additive.
+  exit.realizedPL = round(netPL - summary.totalRealizedPL, 2);
+  exit.realizedR = round(rMultiple - summary.totalRealizedR, 6);
+  const status = outcomeFor(netPL, complete ? fill.reason : netPL > 0 ? 'Partial Win' : 'Partial Loss');
+  return {
+    ...trade, exits, status: complete ? 'Closed' : 'Open', updatedAt: timestamp,
+    actual: { ...actual, entry, exit: summary.weightedExitPrice, positionSize: lots,
+      fees, commission, swap, slippage, exitReason: fill.reason },
+    result: { status, grossPL: round(gross, 2), netPL, rMultiple },
+    timeline: [...trade.timeline, {
+      id: '', timestamp, type: complete ? 'Closed' : 'Partial Exit',
+      description: `${percent}% at ${fill.price} · ${status}`
+    }]
+  };
+}
+
+// A reopen explicitly reverses settlement. Preserve historical timeline events.
+export function resetExecution(trade: Trade): Trade {
+  return {
+    ...trade, exits: [],
+    actual: { entry: trade.planned.entry, exit: 0, positionSize: trade.planned.positionSize,
+      lotSize: trade.planned.lotSize, fees: 0, commission: 0, swap: 0, slippage: 0, exitReason: '' },
+    result: { status: 'Custom', grossPL: 0, netPL: 0, rMultiple: 0 }
+  };
+}
