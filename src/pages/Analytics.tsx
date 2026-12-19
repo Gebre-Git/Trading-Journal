@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
-import { calculatePortfolioMetrics, calculateAdherenceBuckets } from '../utils/calculations';
+import { formatAdherence, calculatePortfolioMetrics, calculateAdherenceBuckets } from '../utils/calculations';
 
 export const Analytics: React.FC = () => {
   const { trades, setups, accounts } = useJournal();
@@ -19,7 +19,8 @@ export const Analytics: React.FC = () => {
     filteredAccountIds.has(t.accountId)
   );
   
-  const metrics = calculatePortfolioMetrics(closedTrades);
+  const initialBalance = accounts.reduce((sum, a) => sum + (filteredAccountIds.has(a.id) ? a.initialBalance : 0), 0);
+  const metrics = calculatePortfolioMetrics(closedTrades, initialBalance);
   const adherenceBuckets = calculateAdherenceBuckets(closedTrades);
 
   return (
@@ -80,7 +81,7 @@ export const Analytics: React.FC = () => {
             </div>
             <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
               <div className="text-slate-400 text-[10px] uppercase font-semibold">Expectancy</div>
-              <div className="text-xl font-bold font-mono text-emerald-600 mt-1">+{metrics.expectancyR}R</div>
+              <div className="text-xl font-bold font-mono text-emerald-600 mt-1">{metrics.expectancyR > 0 ? '+' : ''}{metrics.expectancyR}R</div>
             </div>
           </div>
 
@@ -128,7 +129,7 @@ export const Analytics: React.FC = () => {
               <tbody className="divide-y divide-slate-100">
                 {setups.map(stp => {
                   const stpTrades = closedTrades.filter(t => t.setupId === stp.id);
-                  const stpMetrics = calculatePortfolioMetrics(stpTrades);
+                  const stpMetrics = calculatePortfolioMetrics(stpTrades, initialBalance);
                   return (
                     <tr key={stp.id} className="hover:bg-slate-50">
                       <td className="py-2.5 px-3 font-bold font-sans text-slate-900">{stp.name}</td>
@@ -141,7 +142,7 @@ export const Analytics: React.FC = () => {
                         ${stpMetrics.totalPL}
                       </td>
                       <td className="py-2.5 px-3">{stpMetrics.profitFactor}</td>
-                      <td className="py-2.5 px-3">{stpMetrics.avgAdherencePercent}%</td>
+                      <td className="py-2.5 px-3">{formatAdherence(stpMetrics.avgAdherencePercent)}</td>
                     </tr>
                   );
                 })}

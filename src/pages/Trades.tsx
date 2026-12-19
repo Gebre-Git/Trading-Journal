@@ -1,3 +1,4 @@
+import { adherence, formatAdherence } from '../utils/calculations';
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
 import { PageId } from '../components/layout/Sidebar';
@@ -52,8 +53,8 @@ export const Trades: React.FC<TradesProps> = ({ onNavigate }) => {
       valA = a.result?.rMultiple ?? 0;
       valB = b.result?.rMultiple ?? 0;
     } else if (sortField === 'adherencePercent') {
-      valA = a.checklistSnapshot?.adherencePercent ?? 0;
-      valB = b.checklistSnapshot?.adherencePercent ?? 0;
+      valA = adherence(a.checklistSnapshot) ?? -1;
+      valB = adherence(b.checklistSnapshot) ?? -1;
     }
 
     if (valA < valB) return sortDir === 'asc' ? -1 : 1;
@@ -205,9 +206,9 @@ export const Trades: React.FC<TradesProps> = ({ onNavigate }) => {
                       </td>
                       <td className="py-3 px-4">
                         <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          (t.checklistSnapshot?.adherencePercent || 0) >= 80 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          (adherence(t.checklistSnapshot) ?? 0) >= 80 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
                         }`}>
-                          {t.checklistSnapshot?.adherencePercent ?? 100}%
+                          {formatAdherence(adherence(t.checklistSnapshot))}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right font-sans" onClick={e => e.stopPropagation()}>
@@ -306,7 +307,7 @@ export const Trades: React.FC<TradesProps> = ({ onNavigate }) => {
                     </div>
                     <div className="flex flex-col gap-0.5">
                       <span className="text-slate-400 uppercase text-[9px] font-bold tracking-wider">Adherence</span>
-                      <span className="font-semibold text-slate-700">{t.checklistSnapshot?.adherencePercent ?? 100}%</span>
+                      <span className="font-semibold text-slate-700">{formatAdherence(adherence(t.checklistSnapshot))}</span>
                     </div>
                   </div>
 

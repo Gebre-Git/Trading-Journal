@@ -2,32 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { LazyImage } from '../components/common/LazyImage';
 import { useJournal } from '../context/JournalContext';
 import { Trade, TradeExit, TradeChecklistSnapshotItem, TradeScreenshot } from '../types';
-import { calculateRiskAndPositionSize, calculateMultiExitResults } from '../utils/calculations';
+import { adherence, formatAdherence, calculateRiskAndPositionSize, calculateMultiExitResults } from '../utils/calculations';
 import { validateTrade } from '../utils/validation';
 import { PageId } from '../components/layout/Sidebar';
 
-// Auto-detect the trading session from a HH:mm time string.
-// Uses UTC time to correctly map sessions regardless of user timezone.
-function getSessionFromTime(timeStr: string): string {
-  if (!timeStr || !timeStr.includes(':')) return 'Off-Hours';
-  const [localH, localM] = timeStr.split(':').map(Number);
-  if (isNaN(localH) || isNaN(localM)) return 'Off-Hours';
-  
-  const totalLocalMinutes = localH * 60 + localM;
-
-  // Asian Range: 20:00 - 00:00
-  if (totalLocalMinutes >= 1200 || totalLocalMinutes === 0) return 'Asian Range';
-  // London Open: 02:00 - 05:00
-  if (totalLocalMinutes >= 120 && totalLocalMinutes <= 300) return 'London Open';
-  // NY AM session: 08:30 - 11:00
-  if (totalLocalMinutes >= 510 && totalLocalMinutes <= 660) return 'NY AM Session';
-  // NY Lunch Time: 11:00 - 13:00
-  if (totalLocalMinutes > 660 && totalLocalMinutes <= 780) return 'NY Lunch Time';
-  // NY PM Session: 13:30 - 16:00
-  if (totalLocalMinutes >= 810 && totalLocalMinutes <= 960) return 'NY PM Session';
-
-  return 'Off-Hours';
-}
+import { journalClock, tradeSession } from '../utils/tradeTime';
 
 interface NewTradeProps {
   onNavigate: (page: PageId, tradeId?: string) => void;
@@ -46,9 +25,10 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
   const [symbol, setSymbol] = useState<string>(existingTrade?.symbol || 'EURUSD');
   const [direction, setDirection] = useState<'Long' | 'Short'>(existingTrade?.direction || 'Long');
   const [status, setStatus] = useState<any>(existingTrade?.status || 'Draft');
-  const [date, setDate] = useState<string>(existingTrade?.date || new Date().toISOString().split('T')[0]);
-  const [time, setTime] = useState<string>(existingTrade?.time || new Date().toTimeString().slice(0, 5));
-  const [session, setSession] = useState<any>(existingTrade?.session || getSessionFromTime(new Date().toTimeString().slice(0, 5)));
+  const [now] = useState(() => journalClock(settings.timezone));
+  const [date, setDate] = useState(existingTrade?.date || now.date);
+  const [time, setTime] = useState(existingTrade?.time ?? now.time);
+  const [session, setSession] = useState(existingTrade?.session || tradeSession(date, time, settings.timezone));
   const [timeframe, setTimeframe] = useState<string>(existingTrade?.timeframe || '15m');
   const [marketCondition, setMarketCondition] = useState<string>(existingTrade?.marketCondition || 'Trending');
   const [tags, setTags] = useState<string[]>(existingTrade?.tags || []);
@@ -58,7 +38,9 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
   const [stopLossPrice, setStopLossPrice] = useState<number>(existingTrade?.planned?.stopLoss || 1.0830);
   const [takeProfitPrice, setTakeProfitPrice] = useState<number>(existingTrade?.planned?.takeProfit || 1.0910);
   const [lotSizeStr, setLotSizeStr] = useState<string>(existingTrade?.planned?.lotSize?.toString() || '');
-  const riskPercent = existingTrade?.planned?.riskPercent || settings.defaultRiskPercent || 1.0;
+  const [pointValue, setPointValue] = useState(existingTrade?.planned.pointValue ?? 1);
+  const [contractSize, setContractSize] = useState(existingTrade?.planned.contractSize ?? 1);
+  const lotSize = lotSizeStr === '' ? undefined : Number(lotSizeStr);
 
   // Partial Exits
   const [exits, setExits] = useState<TradeExit[]>(existingTrade?.exits || [
@@ -94,8 +76,8 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       setDirection(existingTrade.direction);
       setStatus(existingTrade.status);
       setDate(existingTrade.date);
-      setTime(existingTrade.time || new Date().toTimeString().slice(0, 5));
-      setSession(existingTrade.session || getSessionFromTime(existingTrade.time || new Date().toTimeString().slice(0, 5)));
+      setTime(existingTrade.time);
+      setSession(existingTrade.session || tradeSession(existingTrade.date, existingTrade.time, settings.timezone));
       setTimeframe(existingTrade.timeframe || '15m');
       setMarketCondition(existingTrade.marketCondition || 'Trending');
       setTags(existingTrade.tags || []);
@@ -121,22 +103,26 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       setChecklistItems(existingTrade.checklistSnapshot.items || []);
     } else {
       const selectedSetup = setups.find(s => s.id === setupId);
-      if (selectedSetup && selectedSetup.checklist) {
-        setChecklistItems(selectedSetup.checklist.map(item => ({
+      if (selectedSetup?.checklist) {
+        setChecklistItems(selectedSetup.checklist.filter(item => item.active !== false).map(item => ({
           id: item.id,
           name: item.name,
           description: item.description,
           required: item.required,
-          checked: true,
+          checked: false,
           order: item.order
         })));
-      }
+      } else setChecklistItems([]);
     }
   }, [setupId, setups, existingTrade]);
 
   // Account balance lookup
   const selectedAccount = accounts.find(a => a.id === accountId);
-  const accountBalance = selectedAccount ? selectedAccount.currentBalance : 10000;
+  // Editing notes or a target must not resize a historical trade at today's balance.
+  const original = existingTrade?.accountId === accountId ? existingTrade.planned : undefined;
+  const riskPercent = original?.riskPercent || (selectedAccount?.defaultRiskPercent ?? settings.defaultRiskPercent);
+  const accountBalance = original?.riskAmount && original.riskPercent > 0
+    ? original.riskAmount * 100 / original.riskPercent : selectedAccount?.currentBalance ?? 0;
 
   // Compute Position & Risk metrics live
   const riskCalc = calculateRiskAndPositionSize({
@@ -144,7 +130,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
     stopLoss: stopLossPrice,
     takeProfit: takeProfitPrice,
     riskPercent,
-    accountBalance,
+    accountBalance, pointValue, contractSize, lotSize,
     direction
   });
 
@@ -154,11 +140,15 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
   // Calculate checklist adherence %
   const completedChecklistCount = checklistItems.filter(i => i.checked).length;
   const totalChecklistCount = checklistItems.length;
-  const adherencePercent = totalChecklistCount > 0 ? Math.round((completedChecklistCount / totalChecklistCount) * 100) : 100;
+  const adherencePercent = adherence({ items: checklistItems });
   const missingRequired = checklistItems.filter(i => i.required && !i.checked);
 
   const handleSaveTrade = async () => {
     if (saving) return;
+    if (!riskCalc.isValid || !exitCalc.isValid) {
+      showNotification('error', riskCalc.message ?? 'Check exit prices and percentages. Total cannot exceed 100%.');
+      return;
+    }
     const newTradeRecord: Trade = {
       id: tradeId,
       accountId,
@@ -177,18 +167,19 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
         entry: entryPrice,
         stopLoss: stopLossPrice,
         takeProfit: takeProfitPrice,
-        riskPercent,
+        riskPercent: lotSize === undefined ? riskPercent : riskCalc.riskAmount * 100 / accountBalance,
+        pointValue, contractSize, leverage: original?.leverage,
         riskAmount: riskCalc.riskAmount,
         plannedRR: riskCalc.plannedRR,
         positionSize: riskCalc.positionSize,
-        lotSize: parseFloat(lotSizeStr) > 0 ? parseFloat(lotSizeStr) : undefined
+        lotSize
       },
 
       actual: existingTrade?.actual || {
         entry: entryPrice,
         exit: 0,
         positionSize: riskCalc.positionSize,
-        lotSize: parseFloat(lotSizeStr) > 0 ? parseFloat(lotSizeStr) : undefined,
+        lotSize,
         fees: 0,
         commission: 0,
         swap: 0,
@@ -222,12 +213,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
       },
 
       qualityScores: existingTrade?.qualityScores || {
-        setup: 8,
-        execution: 8,
-        riskManagement: 8,
-        psychology: 8,
-        discipline: 8,
-        overall: 8
+        setup: 0, execution: 0, riskManagement: 0, psychology: 0, discipline: 0, overall: 0
       },
 
       violations,
@@ -391,13 +377,16 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
               <input
                 type="date"
                 value={date}
-                onChange={e => setDate(e.target.value)}
+                onChange={e => {
+                  setDate(e.target.value);
+                  setSession(tradeSession(e.target.value, time, settings.timezone));
+                }}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Time</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Time ({settings.timezone})</label>
               <input
                 type="time"
                 value={time}
@@ -405,7 +394,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                   const newTime = e.target.value;
                   if (!newTime) return; // guard: ignore empty value from 12-hr AM/PM pickers
                   setTime(newTime);
-                  setSession(getSessionFromTime(newTime));
+                  setSession(tradeSession(date, newTime, settings.timezone));
                 }}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
@@ -504,8 +493,8 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
             </div>
             <div className="text-right">
               <div className="text-sm font-bold font-mono text-slate-900">{completedChecklistCount}/{totalChecklistCount} Checked</div>
-              <div className={`text-xs font-mono font-semibold ${adherencePercent >= 80 ? 'text-emerald-600' : adherencePercent >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>
-                {adherencePercent}% Adherence
+              <div className={`text-xs font-mono font-semibold ${(adherencePercent ?? 0) >= 80 ? 'text-emerald-600' : (adherencePercent ?? 0) >= 60 ? 'text-amber-600' : 'text-rose-600'}`}>
+                {formatAdherence(adherencePercent)} Adherence
               </div>
             </div>
           </div>
@@ -532,7 +521,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                   checked={item.checked}
                   onChange={e => {
                     const updated = [...checklistItems];
-                    updated[idx].checked = e.target.checked;
+                    updated[idx] = { ...item, checked: e.target.checked };
                     setChecklistItems(updated);
                   }}
                   className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500"
@@ -607,10 +596,18 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                 inputMode="decimal"
                 value={lotSizeStr}
                 onChange={e => setLotSizeStr(e.target.value)}
-                placeholder="e.g. 1.0"
+                placeholder={`Auto: ${Number(riskCalc.positionSize.toPrecision(7))}`}
                 className="w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono focus:ring-1 focus:ring-slate-900 focus:outline-none"
               />
             </div>
+            <label className="text-xs font-semibold text-slate-700">Units per lot
+              <input type="number" step="any" value={contractSize} onChange={e => setContractSize(Number(e.target.value))}
+                className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700">Point value (per unit, 1.0 move)
+              <input type="number" step="any" value={pointValue} onChange={e => setPointValue(Number(e.target.value))}
+                className="mt-1 w-full px-3 py-1.5 border border-slate-300 rounded text-xs font-mono" />
+            </label>
           </div>
 
           {/* Computed Risk Output Box */}
@@ -619,7 +616,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
               <div>
                 <div className="text-slate-400 text-[10px]">Stop Distance</div>
-                <div className="text-sm font-bold">{riskCalc.stopDistance} pips/pts</div>
+                <div className="text-sm font-bold">{riskCalc.stopDistance}</div>
               </div>
               <div>
                 <div className="text-slate-400 text-[10px]">Planned R:R</div>
@@ -631,7 +628,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
               </div>
               <div>
                 <div className="text-slate-400 text-[10px]">Planned Profit ($)</div>
-                <div className="text-sm font-bold text-emerald-400">${Number((riskCalc.riskAmount * riskCalc.plannedRR).toFixed(2))}</div>
+                <div className="text-sm font-bold text-emerald-400">${riskCalc.potentialProfit}</div>
               </div>
             </div>
           </div>
@@ -659,7 +656,11 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                   exitReason: 'Partial Profit',
                   timestamp: new Date().toISOString()
                 };
-                setExits([...exits, newExit]);
+                const last = exits[exits.length - 1];
+                if (last && !exitCalc.remainingSizePercent) {
+                  const half = last.sizePercent / 2;
+                  setExits([...exits.slice(0, -1), { ...last, sizePercent: half }, { ...newExit, sizePercent: half }]);
+                } else setExits([...exits, { ...newExit, sizePercent: exitCalc.remainingSizePercent }]);
               }}
               className="px-3 py-1 bg-slate-900 text-white rounded text-xs font-medium hover:bg-slate-800"
             >
@@ -677,13 +678,13 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                     value={ex.levelName}
                     onChange={e => {
                       const updated = [...exits];
-                      updated[idx].levelName = e.target.value;
+                      updated[idx] = { ...ex, levelName: e.target.value };
                       setExits(updated);
                     }}
                     className="w-full px-2 py-1 border rounded text-xs font-mono"
                   />
                 </div>
-                <div className="col-span-3">
+                <div className="col-span-2">
                   <label className="text-[10px] text-slate-500 block font-medium">Exit Price</label>
                   <input
                     type="number"
@@ -692,12 +693,17 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
                     value={ex.exitPrice}
                     onChange={e => {
                       const updated = [...exits];
-                      updated[idx].exitPrice = parseFloat(e.target.value) || 0;
+                      updated[idx] = { ...ex, exitPrice: Number(e.target.value) };
                       setExits(updated);
                     }}
                     className="w-full px-2 py-1 border rounded text-xs font-mono"
                   />
                 </div>
+                <label className="text-[10px] text-slate-500 font-medium">Size %
+                  <input type="number" step="any" min="0" max="100" value={ex.sizePercent}
+                    onChange={e => setExits(exits.map((item, i) => i === idx ? { ...item, sizePercent: Number(e.target.value) } : item))}
+                    className="w-full px-2 py-1 border rounded text-xs font-mono" />
+                </label>
                 <div className="col-span-1 text-right">
                   <button
                     type="button"
@@ -732,7 +738,7 @@ export const NewTrade: React.FC<NewTradeProps> = ({ onNavigate, existingTrade })
             </div>
             <div>
               <div className="text-slate-400">Adherence</div>
-              <div className="font-bold text-slate-900 font-mono">{adherencePercent}% ({completedChecklistCount}/{totalChecklistCount})</div>
+              <div className="font-bold text-slate-900 font-mono">{formatAdherence(adherencePercent)} ({completedChecklistCount}/{totalChecklistCount})</div>
             </div>
             <div>
               <div className="text-slate-400">Planned R:R</div>
