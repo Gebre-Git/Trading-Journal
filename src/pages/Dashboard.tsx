@@ -100,7 +100,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 </div>
               ))}
               {draftTrades.length > 4 && (
-                <div className="text-xs text-slate-400 text-center font-mono">+{draftTrades.length - 4} more open trades…</div>
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFilters(prev => ({ ...prev, status: 'OPEN', outcome: 'ALL' }));
+                      onNavigate('trades');
+                    }}
+                    className="text-xs text-slate-400 hover:text-slate-700 underline font-mono transition-colors"
+                  >
+                    +{draftTrades.length - 4} more open trades — view in Trades Log
+                  </button>
+                </div>
               )}
             </div>
           </div>

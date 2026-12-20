@@ -3,7 +3,7 @@ import React from 'react';
 import { useJournal } from '../context/JournalContext';
 
 export const RiskManagement: React.FC = () => {
-  const { accounts, trades, settings } = useJournal();
+  const { accounts, trades, setups, settings } = useJournal();
 
   // Find all Open positions
   const openTrades = trades.filter(t => t.status === 'Open' && !t.isArchived);
@@ -52,6 +52,9 @@ export const RiskManagement: React.FC = () => {
   });
   const riskBySetup = Array.from(setupMap.entries()).map(([setupId, val]) => ({
     setupId,
+    setupName: setupId === 'General'
+      ? 'General'
+      : setups.find(s => s.id === setupId)?.name || setupId,
     openTradesCount: val.count,
     openRiskAmount: Number(val.riskAmount.toFixed(2))
   }));
@@ -169,7 +172,7 @@ export const RiskManagement: React.FC = () => {
             ) : (
               riskBySetup.map(st => (
                 <div key={st.setupId} className="flex justify-between items-center py-1 border-b border-slate-100">
-                  <span className="font-sans text-slate-700 truncate max-w-[120px]">{st.setupId}</span>
+                  <span className="font-sans text-slate-700 truncate max-w-[120px]" title={st.setupName}>{st.setupName}</span>
                   <span className="font-bold text-slate-900">${st.openRiskAmount}</span>
                 </div>
               ))

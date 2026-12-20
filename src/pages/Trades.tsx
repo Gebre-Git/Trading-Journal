@@ -2,7 +2,7 @@ import { adherence, formatAdherence } from '../utils/calculations';
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
 import { PageId } from '../components/layout/Sidebar';
-import { Trade } from '../types';
+import { Trade, TradeOutcome, TradeStatus } from '../types';
 import { CloseTradeModal } from '../components/common/CloseTradeModal';
 import { ConfirmDialog } from '../components/common/ConfirmDialog';
 
@@ -10,9 +10,18 @@ interface TradesProps {
   onNavigate: (page: PageId, tradeId?: string) => void;
 }
 
+const STATUS_OPTIONS: TradeStatus[] = ['Draft', 'Planned', 'Open', 'Closed', 'Cancelled', 'Invalidated'];
+const OUTCOME_OPTIONS: TradeOutcome[] = ['Win', 'Loss', 'Breakeven', 'Partial Win', 'Partial Loss', 'Custom'];
+const SESSION_OPTIONS = ['Asian Range', 'London Open', 'NY AM Session', 'NY Lunch Time', 'NY PM Session', 'Off-Hours'];
+
 export const Trades: React.FC<TradesProps> = ({ onNavigate }) => {
   const { trades, accounts, setups, filters, setFilters, deleteTrade } = useJournal();
-  
+
+  const sessionOptions = Array.from(new Set([
+    ...SESSION_OPTIONS,
+    ...trades.map(t => t.session).filter((s): s is string => Boolean(s))
+  ]));
+
   const [sortField, setSortField] = useState<keyof Trade | 'netPL' | 'rMultiple' | 'adherencePercent'>('date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [closingTrade, setClosingTrade] = useState<Trade | null>(null);
@@ -23,7 +32,9 @@ export const Trades: React.FC<TradesProps> = ({ onNavigate }) => {
     if (filters.accountId !== 'ALL' && t.accountId !== filters.accountId) return false;
     if (filters.setupId !== 'ALL' && t.setupId !== filters.setupId) return false;
     if (filters.direction !== 'ALL' && t.direction !== filters.direction) return false;
-    if (filters.status !== 'ALL' && t.status !== filters.status) return false;
+    if (filters.status === 'OPEN') {
+      if (t.status === 'Closed') return false;
+    } else if (filters.status !== 'ALL' && t.status !== filters.status) return false;
     if (filters.outcome !== 'ALL' && t.result?.status !== filters.outcome) return false;
     if (filters.session !== 'ALL' && t.session !== filters.session) return false;
     if (filters.startDate && t.date < filters.startDate) return false;
@@ -105,14 +116,31 @@ export const Trades: React.FC<TradesProps> = ({ onNavigate }) => {
           </select>
 
           <select
+            value={filters.status}
+            onChange={e => setFilters(prev => ({ ...prev, status: e.target.value }))}
+            className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1 text-xs text-slate-800"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="OPEN">All Open (unclosed)</option>
+            {STATUS_OPTIONS.map(status => <option key={status} value={status}>{status}</option>)}
+          </select>
+
+          <select
+            value={filters.session}
+            onChange={e => setFilters(prev => ({ ...prev, session: e.target.value }))}
+            className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1 text-xs text-slate-800"
+          >
+            <option value="ALL">All Sessions</option>
+            {sessionOptions.map(session => <option key={session} value={session}>{session}</option>)}
+          </select>
+
+          <select
             value={filters.outcome}
             onChange={e => setFilters(prev => ({ ...prev, outcome: e.target.value }))}
             className="bg-slate-50 border border-slate-200 rounded px-2.5 py-1 text-xs text-slate-800"
           >
             <option value="ALL">All Outcomes</option>
-            <option value="Win">Win</option>
-            <option value="Loss">Loss</option>
-            <option value="Breakeven">Breakeven</option>
+            {OUTCOME_OPTIONS.map(outcome => <option key={outcome} value={outcome}>{outcome}</option>)}
           </select>
         </div>
 
