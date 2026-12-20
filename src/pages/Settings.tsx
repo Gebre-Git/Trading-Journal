@@ -3,7 +3,7 @@ import { useJournal } from '../context/JournalContext';
 import { Settings as SettingsType } from '../types';
 
 export const SettingsPage: React.FC = () => {
-  const { settings, saveSettings, storageStatus, logout } = useJournal();
+  const { settings, saveSettings, logout } = useJournal();
   const [formSettings, setFormSettings] = useState<SettingsType>({ ...settings });
 
   const handleSave = async (e: React.FormEvent) => {
@@ -15,25 +15,8 @@ export const SettingsPage: React.FC = () => {
     <div className="p-6 space-y-6 max-w-4xl mx-auto">
       <div className="bg-white p-6 rounded-lg border border-slate-200 shadow-xs space-y-6">
         <div className="border-b border-slate-100 pb-3">
-          <h2 className="text-base font-bold text-slate-900">Application Settings & Storage Durability</h2>
-          <p className="text-xs text-slate-500 mt-0.5">Configure default trading options, risk alerts, and verify local storage persistence.</p>
-        </div>
-
-        {/* Local Storage Durability Banner */}
-        <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-900">Browser Storage Durability</span>
-              <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                storageStatus?.isPersisted ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-              }`}>
-                {storageStatus?.isPersisted ? 'PERSISTED (Eviction Protected)' : 'DEFAULT (Standard)'}
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">
-              IndexedDB Storage Usage: <strong className="text-slate-800 font-mono">{storageStatus?.usageMB || '0.00'} MB</strong> / {storageStatus?.quotaMB || 'Unlimited'} MB quota allocated.
-            </p>
-          </div>
+          <h2 className="text-base font-bold text-slate-900">Application Settings</h2>
+          <p className="text-xs text-slate-500 mt-0.5">Configure default trading options and risk alerts. Preferences are saved to your cloud account.</p>
         </div>
 
         <form onSubmit={handleSave} className="space-y-6">

@@ -80,7 +80,7 @@ export const Analytics: React.FC = () => {
               <div className="text-xl font-bold font-mono text-slate-900 mt-1">{metrics.profitFactor}</div>
             </div>
             <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
-              <div className="text-slate-400 text-[10px] uppercase font-semibold">Expectancy</div>
+              <div className="text-slate-400 text-[10px] uppercase font-semibold">Expectancy (R)</div>
               <div className="text-xl font-bold font-mono text-emerald-600 mt-1">{metrics.expectancyR > 0 ? '+' : ''}{metrics.expectancyR}R</div>
             </div>
           </div>

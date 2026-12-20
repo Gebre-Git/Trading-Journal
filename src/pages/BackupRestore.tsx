@@ -1,12 +1,14 @@
 import { journalClock, tradeSession } from '../utils/tradeTime';
 import React, { useState } from 'react';
 import { useJournal } from '../context/JournalContext';
+import { ConfirmDialog } from '../components/common/ConfirmDialog';
 
 export const BackupRestore: React.FC = () => {
-  const { settings, exportBackup, importBackup, showNotification, refreshData, saveAccount, saveSetup, saveTrade } = useJournal();
-  
+  const { settings, accounts, setups, trades, exportBackup, importBackup, showNotification, refreshData, saveAccount, saveSetup, saveTrade } = useJournal();
+
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [isDemoConfirmOpen, setIsDemoConfirmOpen] = useState(false);
 
   const handleExportJson = async () => {
     try {
@@ -49,6 +51,11 @@ export const BackupRestore: React.FC = () => {
   };
 
   const handleLoadDemoData = async () => {
+    if (!import.meta.env.DEV) return;
+    if (accounts.length > 0 || setups.length > 0 || trades.length > 0) {
+      showNotification('error', 'Demo data can only be loaded into an empty journal.');
+      return;
+    }
     try {
       const demoAccount = {
         id: crypto.randomUUID(),
@@ -222,17 +229,28 @@ export const BackupRestore: React.FC = () => {
           </div>
         </div>
 
-        {/* Development & Testing Utilities */}
-        <div className="border-t border-slate-100 pt-5 space-y-3">
-          <h3 className="text-xs font-bold text-slate-900 uppercase">Demo Data Generator</h3>
-          <p className="text-xs text-slate-500">Quickly load a sample dataset (Account, London Breakout setup, Trade #1) directly into Supabase.</p>
-          <button
-            onClick={handleLoadDemoData}
-            className="px-4 py-2 bg-emerald-700 text-white rounded text-xs font-medium hover:bg-emerald-800"
-          >
-            Load Sample Demo Data
-          </button>
-        </div>
+        {/* Development & Testing Utilities — dev builds only */}
+        {import.meta.env.DEV && (
+          <div className="border-t border-slate-100 pt-5 space-y-3">
+            <h3 className="text-xs font-bold text-slate-900 uppercase">Demo Data Generator</h3>
+            <p className="text-xs text-slate-500">Quickly load a sample dataset (Account, London Breakout setup, Trade #1) directly into Supabase. Available in development builds with an empty journal only.</p>
+            <button
+              onClick={() => setIsDemoConfirmOpen(true)}
+              className="px-4 py-2 bg-emerald-700 text-white rounded text-xs font-medium hover:bg-emerald-800"
+            >
+              Load Sample Demo Data
+            </button>
+            <ConfirmDialog
+              isOpen={isDemoConfirmOpen}
+              onClose={() => setIsDemoConfirmOpen(false)}
+              onConfirm={handleLoadDemoData}
+              title="Load demo data"
+              message="This adds a sample account, setup and trade to your journal. It is intended for development only and will be rejected if the journal is not empty."
+              confirmText="Load demo data"
+              isDanger={false}
+            />
+          </div>
+        )}
       </div>
     </div>
   );

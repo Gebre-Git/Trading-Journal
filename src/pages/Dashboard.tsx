@@ -180,7 +180,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
           </div>
         </div>
 
-        {/* Risk to Reward Ratio */}
+        {/* Average R */}
         <div className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs">
           <div className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Average R</div>
           <div className="text-lg font-bold font-mono text-slate-900 mt-1">
